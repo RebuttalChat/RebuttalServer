@@ -72,6 +72,7 @@ export interface rebuttal {
     connections: rebuttalSocket[];
     port: number;
     contextmenu: contextMenus;
+    chatdevStates: Map<UserUUID, { video: boolean; audio: boolean }>;
 
     listen(post: number, hostname: string, fn: () => void): void;
     close(fn: () => void): void;
@@ -214,6 +215,7 @@ export async function create_rebuttal(config: config) {
             message: new Array<contextMenu>(),
         },
         connections: new Array<rebuttalSocket>(),
+        chatdevStates: new Map<UserUUID, { video: boolean; audio: boolean }>(),
         protocols: ['v1'],
 
         listen: function (port: number, hostname: string, fn: () => void) {
@@ -327,6 +329,7 @@ export async function create_rebuttal(config: config) {
                 this.connections,
             )) {
                 if (client.id === id) {
+                    this.chatdevStates.delete(client.id);
                     client.close();
                 }
             }

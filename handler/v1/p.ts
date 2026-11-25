@@ -51,6 +51,14 @@ export const protocolv1 = {
         // Alert everyone else
         await server.sendUpdateRooms();
         await server.sendUpdateUsers();
+        for (const [userid, state] of server.chatdevStates.entries()) {
+            server.sendTo(socket, {
+                type: 'chatdev',
+                userid,
+                video: state.video,
+                audio: state.audio,
+            });
+        }
     },
     handle: async function (
         server: rebuttal,
@@ -724,14 +732,20 @@ export const protocolv1 = {
                 return;
             case 'chatdev':
                 {
-                    if (socket.currentRoom) {
-                        server.sendToRoom(socket.currentRoom, {
-                            type: 'chatdev',
-                            video: packet.video,
-                            audio: packet.audio,
-                            userid: socket.id,
-                        });
-                    }
+                    const state = {
+                        video: packet.video,
+                        audio: packet.audio,
+                    };
+                    server.chatdevStates.set(socket.id, state);
+                    const v1_clients = server.connections.filter(
+                        (c) => c.protocol_version === 'v1'
+                    );
+                    server.sendToAll(v1_clients, {
+                        type: 'chatdev',
+                        userid: socket.id,
+                        video: state.video,
+                        audio: state.audio,
+                    });
                 }
                 return;
             case 'servermute':

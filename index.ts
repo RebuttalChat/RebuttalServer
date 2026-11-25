@@ -2,9 +2,7 @@
 import { type config, create_rebuttal } from './server.ts';
 import fs from 'fs';
 import { env } from 'process';
-import segfaultHandler from 'node-segfault-handler';
 
-segfaultHandler.registerHandler(undefined);
 if (!fs.existsSync("data")) {
     fs.mkdirSync("data");
 }

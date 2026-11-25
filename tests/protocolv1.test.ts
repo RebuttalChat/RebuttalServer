@@ -820,6 +820,103 @@ describe('protocol v1', () => {
             .close()
             .expectClosed();
     });
+    it('sends cached chatdev to new v1 clients', async () => {
+        expect.assertions(0);
+        assert(rebuttal !== null);
+
+        const second_user = {
+            id: uuidv4(),
+            name: 'testuser2',
+            email: 'test.user2@example.com',
+            password_hash: '',
+            group: 'admin',
+        };
+        const second_user_password = 'test_password_123';
+        await rebuttal.storage.createAccount(second_user, second_user_password);
+
+        let admin_user_id: string | undefined;
+        let resolve_client1_ready!: () => void;
+        const client1_ready = new Promise<void>((res) => {
+            resolve_client1_ready = res;
+        });
+
+        let resolve_client2_done!: () => void;
+        const client2_done = new Promise<void>((res) => {
+            resolve_client2_done = res;
+        });
+
+        const client1 = requestws(rebuttal.server)
+            .ws('/ipc', { rejectUnauthorized: false })
+            .expectJson(
+                (reply) =>
+                    reply.type === 'connect' && reply.protocols.includes('v1'),
+            )
+            .sendJson({
+                type: 'login',
+                email: 'test.admin@example.com',
+                password: admin_password,
+                protocol: 'v1',
+            })
+            .waitForJson((reply) => {
+                if (
+                    reply.type === 'login' &&
+                    reply.success
+                ) {
+                    admin_user_id = user.id;
+                    return true;
+                }
+                return false;
+            })
+            .sendJson({
+                type: 'chatdev',
+                video: true,
+                audio: false,
+            })
+            .waitForJson(
+                (reply) =>
+                    reply.type === 'chatdev' &&
+                    reply.userid === admin_user_id &&
+                    reply.video === true &&
+                    reply.audio === false,
+                { timeout: 500 },
+            )
+            .exec(async () => {
+                resolve_client1_ready();
+                await client2_done;
+            })
+            .close()
+            .expectClosed();
+
+        await client1_ready;
+
+        const client2 = requestws(rebuttal.server)
+            .ws('/ipc', { rejectUnauthorized: false })
+            .expectJson(
+                (reply) =>
+                    reply.type === 'connect' && reply.protocols.includes('v1'),
+            )
+            .sendJson({
+                type: 'login',
+                email: second_user.email,
+                password: second_user_password,
+                protocol: 'v1',
+            })
+            .waitForJson(
+                (reply) =>
+                    reply.type === 'chatdev' &&
+                    reply.userid === admin_user_id &&
+                    reply.video === true &&
+                    reply.audio === false,
+                { timeout: 500 },
+            )
+            .exec(() => {
+                resolve_client2_done();
+            })
+            .close()
+            .expectClosed();
+
+        await Promise.all([client1, client2]);
+    });
 
     it('can create and update usergroup', async () => {
         expect.assertions(0);
