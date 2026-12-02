@@ -1117,5 +1117,217 @@ describe('protocol v1', () => {
             .close()
             .expectClosed();
     });
+    it('joining a voice room on a second connection leaves the previous connection first', async () => {
+        expect.assertions(0);
+        assert(rebuttal !== null);
+
+        const ws1 = requestws(rebuttal.server)
+            .ws('/ipc', { rejectUnauthorized: false })
+            .expectJson(
+                (reply) =>
+                    reply.type === 'connect' && reply.protocols.includes('v1'),
+            )
+            .sendJson({
+                type: 'login',
+                email: 'test.admin@example.com',
+                password: admin_password,
+                protocol: 'v1',
+            })
+            .waitForJson((reply) => reply.type === 'updateRooms', {
+                timeout: 1000,
+            })
+            .sendJson({ type: 'joinroom', roomid: room_voice.id })
+            .waitForJson(
+                (reply) =>
+                    reply.type === 'joinRoom' &&
+                    reply.userid === user.id &&
+                    reply.roomid === room_voice.id,
+                { timeout: 1000 },
+            );
+
+        const ws2 = requestws(rebuttal.server)
+            .ws('/ipc', { rejectUnauthorized: false })
+            .expectJson(
+                (reply) =>
+                    reply.type === 'connect' && reply.protocols.includes('v1'),
+            )
+            .sendJson({
+                type: 'login',
+                email: 'test.admin@example.com',
+                password: admin_password,
+                protocol: 'v1',
+            })
+            .waitForJson(
+                (reply) =>
+                    reply.type === 'updateRooms' &&
+                    reply.roomList.some(
+                        (r: v1_shared_room) =>
+                            r.id === room_voice.id &&
+                            r.userlist.some((u) => u.id === user.id),
+                    ),
+                { timeout: 1000 },
+            )
+            .sendJson({ type: 'joinroom', roomid: room_voice.id })
+            // Must receive leaveRoom for the first connection BEFORE joinRoom for the second
+            .waitForJson(
+                (reply) =>
+                    reply.type === 'leaveRoom' &&
+                    reply.userid === user.id &&
+                    reply.roomid === room_voice.id,
+                { timeout: 1000 },
+            )
+            .waitForJson(
+                (reply) =>
+                    reply.type === 'joinRoom' &&
+                    reply.userid === user.id &&
+                    reply.roomid === room_voice.id,
+                { timeout: 1000 },
+            );
+
+        await Promise.all([
+            ws1
+                .waitForJson(
+                    (reply) =>
+                        reply.type === 'leaveRoom' &&
+                        reply.userid === user.id &&
+                        reply.roomid === room_voice.id,
+                    { timeout: 1000 },
+                )
+                .close()
+                .expectClosed(),
+            ws2
+                .sendJson({ type: 'leaveroom', roomid: room_voice.id })
+                .waitForJson((reply) => reply.type === 'leaveRoom', {
+                    timeout: 1000,
+                })
+                .close()
+                .expectClosed(),
+        ]);
+    });
+    it('drops chatdev from non-voice connection when user is in a voice room elsewhere', async () => {
+        expect.hasAssertions();
+        assert(rebuttal !== null);
+
+        const peer_user: AccountStorage = {
+            id: uuidv4(),
+            name: 'voicepeer',
+            password_hash: '',
+            email: 'voice.peer@example.com',
+            group: 'user',
+        };
+        await rebuttal.storage.createAccount(peer_user, 'PeerPassword123');
+
+        const voice_session = requestws(rebuttal.server)
+            .ws('/ipc', { rejectUnauthorized: false })
+            .expectJson((r) => r.type === 'connect')
+            .sendJson({
+                type: 'login',
+                email: 'test.admin@example.com',
+                password: admin_password,
+                protocol: 'v1',
+            })
+            .waitForJson((r) => r.type === 'updateRooms', { timeout: 1000 })
+            .sendJson({ type: 'joinroom', roomid: room_voice.id })
+            .waitForJson((r) => r.type === 'joinRoom', { timeout: 1000 })
+            .sendJson({ type: 'chatdev', video: true, audio: true })
+            .waitForJson(
+                (r) =>
+                    r.type === 'chatdev' &&
+                    r.userid === user.id &&
+                    r.video === true,
+                { timeout: 1000 },
+            );
+
+        const idle_session = requestws(rebuttal.server)
+            .ws('/ipc', { rejectUnauthorized: false })
+            .expectJson((r) => r.type === 'connect')
+            .sendJson({
+                type: 'login',
+                email: 'test.admin@example.com',
+                password: admin_password,
+                protocol: 'v1',
+            })
+            .waitForJson((r) => r.type === 'updateRooms', { timeout: 1000 })
+            .sendJson({ type: 'chatdev', video: false, audio: false });
+
+        await Promise.all([
+            voice_session.close().expectClosed(),
+            idle_session.close().expectClosed(),
+        ]);
+
+        expect(rebuttal.chatdevStates.get(user.id)).toEqual({
+            video: true,
+            audio: true,
+        });
+    });
+    it('routes video and letmesee only to the voice-room connection of a multi-logged-in user', async () => {
+        expect.hasAssertions();
+        assert(rebuttal !== null);
+
+        const voice_session = requestws(rebuttal.server)
+            .ws('/ipc', { rejectUnauthorized: false })
+            .expectJson((r) => r.type === 'connect')
+            .sendJson({
+                type: 'login',
+                email: 'test.admin@example.com',
+                password: admin_password,
+                protocol: 'v1',
+            })
+            .waitForJson((r) => r.type === 'updateRooms', { timeout: 1000 })
+            .sendJson({ type: 'joinroom', roomid: room_voice.id })
+            .waitForJson((r) => r.type === 'joinRoom', { timeout: 1000 });
+
+        const idle_session = requestws(rebuttal.server)
+            .ws('/ipc', { rejectUnauthorized: false })
+            .expectJson((r) => r.type === 'connect')
+            .sendJson({
+                type: 'login',
+                email: 'test.admin@example.com',
+                password: admin_password,
+                protocol: 'v1',
+            })
+            .waitForJson((r) => r.type === 'updateRooms', { timeout: 1000 })
+            .exec(() => {
+                assert(rebuttal !== null);
+                const voice_conns = rebuttal.connections.filter(
+                    (c) => c.id === user.id && c.currentRoom === room_voice.id,
+                );
+                expect(voice_conns).toHaveLength(1);
+            });
+
+        await Promise.all([
+            voice_session
+                .sendJson({
+                    type: 'video',
+                    touserid: user.id,
+                    payload: { renegotiate: 'main' },
+                })
+                .waitForJson(
+                    (r) =>
+                        r.type === 'video' &&
+                        r.fromuserid === user.id &&
+                        r.payload?.renegotiate === 'main',
+                    { timeout: 1000 },
+                )
+                .sendJson({
+                    type: 'letmesee',
+                    touserid: user.id,
+                    message: true,
+                })
+                .waitForJson(
+                    (r) => r.type === 'letmesee' && r.message === true,
+                    { timeout: 1000 },
+                )
+                .sendJson({ type: 'leaveroom', roomid: room_voice.id })
+                .waitForJson((r) => r.type === 'leaveRoom', { timeout: 1000 })
+                .close()
+                .expectClosed(),
+            idle_session
+                .waitForJson((r) => r.type === 'leaveRoom', { timeout: 1000 })
+                .close()
+                .expectClosed(),
+        ]);
+    });
+
     // Window Input & Context menus are a big enough subject to require their own tests
 });

@@ -186,7 +186,7 @@ export const protocolv1 = {
                             full_message,
                         );
                         await server.sendUpdatesMessages(packet.roomid);
-                        server.sendToAll(server.connections, {
+                        server.sendToAllV1({
                             type: 'sendMessage',
                             roomid: packet.roomid,
                             message: full_message,
@@ -210,6 +210,9 @@ export const protocolv1 = {
                 return;
             case 'leaveroom':
                 {
+                    if (!socket.currentRoom) {
+                        return;
+                    }
                     await event.trigger('userleaveroom', {
                         userUuid: socket.id,
                         userName: socket.name,
@@ -221,16 +224,19 @@ export const protocolv1 = {
                 return;
             case 'video':
                 {
-                    if (
-                        packet.touserid &&
-                        packet.payload
-                    ) {
-                        server.sendToID(packet.touserid, {
-                            type: 'video',
-                            fromuserid: socket.id,
-                            touserid: packet.touserid,
-                            payload: packet.payload,
-                        });
+                    if (!socket.currentRoom) {
+                        return;
+                    }
+                    if (packet.touserid && packet.payload) {
+                        const target = server.getVoiceSocket(packet.touserid);
+                        if (target) {
+                            server.sendTo(target, {
+                                type: 'video',
+                                fromuserid: socket.id,
+                                touserid: packet.touserid,
+                                payload: packet.payload,
+                            });
+                        }
                     }
                 }
                 return;
@@ -241,7 +247,7 @@ export const protocolv1 = {
                     }
                     if ('livelabel' in packet && 'livestate' in packet) {
                         socket.livestate = packet.livestate;
-                        server.sendToAll(server.connections, {
+                        server.sendToAllV1({
                             type: 'golive',
                             livestate: packet.livestate,
                             livelabel: packet.livelabel,
@@ -264,12 +270,18 @@ export const protocolv1 = {
                 return;
             case 'letmesee':
                 {
-                    server.sendToID(packet.touserid, {
-                        type: 'letmesee',
-                        touserid: packet.touserid,
-                        fromuserid: socket.id,
-                        message: packet.message,
-                    });
+                    if (!socket.currentRoom) {
+                        return;
+                    }
+                    const target = server.getVoiceSocket(packet.touserid);
+                    if (target) {
+                        server.sendTo(target, {
+                            type: 'letmesee',
+                            touserid: packet.touserid,
+                            fromuserid: socket.id,
+                            message: packet.message,
+                        });
+                    }
                 }
                 return;
             case 'createroom':
@@ -627,44 +639,63 @@ export const protocolv1 = {
             case 'updategroup':
                 {
                     if (
-                        await server.storage.getAccountPermission(
+                        !(await server.storage.getAccountPermission(
                             socket.id,
                             'setGroupPerm',
-                        )
+                        ))
                     ) {
-                        if (packet.groupName && packet.changes) {
-                            for (const change of packet.changes) {
-                                if (change.add !== undefined) {
-                                    await server.storage.addGroupPermission(
-                                        packet.groupName,
-                                        change.add,
-                                    );
-                                }
-                                if (change.remove !== undefined) {
-                                    await server.storage.removeGroupPermission(
-                                        packet.groupName,
-                                        change.remove,
-                                    );
-                                }
-                            }
-                            server.sendTo(socket, {
-                                type: 'updateGroups',
-                                groups: await server.getGroups(),
-                            });
-                        } else {
-                            server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
-                            });
-                        }
-                    } else {
                         server.sendTo(socket, {
                             type: 'error',
                             message: 'Permission denied "setGroupPerm"',
                         });
+                        return;
                     }
+
+                    if (!packet.groupName || !Array.isArray(packet.changes)) {
+                        server.sendTo(socket, {
+                            type: 'error',
+                            message: 'Not enough info',
+                        });
+                        return;
+                    }
+
+                    for (const change of packet.changes) {
+                        if (change.add !== undefined) {
+                            await server.storage.addGroupPermission(
+                                packet.groupName,
+                                change.add,
+                            );
+                        }
+                        if (change.remove !== undefined) {
+                            await server.storage.removeGroupPermission(
+                                packet.groupName,
+                                change.remove,
+                            );
+                        }
+                    }
+
+                    const groups = await server.getGroups();
+
+                    server.sendToAllV1({
+                        type: 'updateGroups',
+                        groups,
+                    });
+
+                    const updated_perms = groups[packet.groupName] ?? [];
+                    for (const client of server.connections) {
+                        if (client.protocol_version !== 'v1' || !client.id) continue;
+                        const acc = await server.storage.getAccountByID(client.id);
+                        if (acc && acc.group === packet.groupName) {
+                            server.sendTo(client, {
+                                type: 'updatePerms',
+                                perms: updated_perms,
+                            });
+                        }
+                    }
+
                 }
                 return;
+
             case 'removegroup':
                 {
                     if (
@@ -732,15 +763,16 @@ export const protocolv1 = {
                 return;
             case 'chatdev':
                 {
+                    const voice_socket = server.getVoiceSocket(socket.id);
+                    if (voice_socket && voice_socket !== socket) {
+                        return;
+                    }
                     const state = {
                         video: packet.video,
                         audio: packet.audio,
                     };
                     server.chatdevStates.set(socket.id, state);
-                    const v1_clients = server.connections.filter(
-                        (c) => c.protocol_version === 'v1'
-                    );
-                    server.sendToAll(v1_clients, {
+                    server.sendToAllV1({
                         type: 'chatdev',
                         userid: socket.id,
                         video: state.video,
@@ -756,12 +788,12 @@ export const protocolv1 = {
                             'suppressUser',
                         )
                     ) {
-                        if (packet.userid && packet.suppress) {
+                        if (packet.userid && typeof packet.suppress == 'boolean') {
                             server.setUserSuppressed(
                                 packet.userid,
                                 packet.suppress,
                             );
-                            server.sendToAll(server.connections, {
+                            server.sendToAllV1({
                                 type: 'servermute',
                                 userid: packet.userid,
                                 message: packet.suppress,
@@ -778,10 +810,10 @@ export const protocolv1 = {
             case 'talking':
                 {
                     const talker_id = socket.id;
-                    if (talker_id && packet.talking) {
+                    if (talker_id && typeof packet.talking === 'boolean') {
                         server.setUserTalking(talker_id, packet.talking);
                     }
-                    server.sendToAll(server.connections, {
+                    server.sendToAllV1({
                         type: 'talking',
                         userid: socket.id,
                         talking: packet.talking,
@@ -794,7 +826,7 @@ export const protocolv1 = {
                         await event.trigger('usercontextmenucallback', {
                             userUuid: socket.id,
                             context: packet.context,
-                            option: packet.context,
+                            option: packet.option,
                             value: packet.value,
                             ref: socket,
                         });

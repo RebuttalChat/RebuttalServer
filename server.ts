@@ -79,7 +79,8 @@ export interface rebuttal {
 
     sendTo(ws: rebuttalSocket, msg: any_stc_packet): void;
     sendToID(id: UserUUID, msg: any_stc_packet): void;
-    sendToAll(wsList: rebuttalSocket[], msg: any_stc_packet, me?: rebuttalSocket): void;
+    sendToAll(wsList: rebuttalSocket[], msg: any_stc_packet, me?: rebuttalSocket | null): void;
+    sendToAllV1(msg: any_stc_packet, me?: rebuttalSocket | null): void;
     sendToRoom(id: RoomUUID, msg: any_stc_packet): void;
     sendUpdateUsers(): Promise<void>;
     sendUpdateRooms(): Promise<void>;
@@ -93,7 +94,7 @@ export interface rebuttal {
     setUserTalking(id: UserUUID, talking: boolean): void;
     setRoom(socket: rebuttalSocket, id: RoomUUID | null): Promise<void>;
     getGroups(): Promise<PermissionsStorage>;
-
+    getVoiceSocket(id: UserUUID): rebuttalSocket | undefined;
     presentCustomWindow(socket: rebuttalSocket, window: unknown): void; // TODO, Clean up, move to v1
 }
 
@@ -365,6 +366,16 @@ export async function create_rebuttal(config: config) {
             }
         },
 
+        sendToAllV1: function (
+            message: any_stc_packet,
+            ownsocket?: rebuttalSocket | null,
+        ) {
+            const v1_clients = this.connections.filter(
+                (c) => c.protocol_version === 'v1',
+            );
+            this.sendToAll(v1_clients, message, ownsocket);
+        },
+
         sendToRoom: function (roomid: RoomUUID, message: any_stc_packet) {
             for (const client of Object.values<rebuttalSocket>(
                 this.connections,
@@ -376,7 +387,7 @@ export async function create_rebuttal(config: config) {
         },
 
         sendUpdateUsers: async function () {
-            this.sendToAll(this.connections, {
+            this.sendToAllV1({
                 type: 'updateUsers',
                 userList: await this.updateUsers(),
             });
@@ -387,7 +398,7 @@ export async function create_rebuttal(config: config) {
             if (!segnum) {
                 segnum = 0;
             }
-            this.sendToAll(this.connections, {
+            this.sendToAllV1({
                 type: 'updateText',
                 roomid: roomid,
                 segment: segnum,
@@ -396,7 +407,7 @@ export async function create_rebuttal(config: config) {
         },
 
         sendUpdateRooms: async function () {
-            this.sendToAll(this.connections, {
+            this.sendToAllV1({
                 type: 'updateRooms',
                 roomList: await this.updateRooms(),
             });
@@ -547,14 +558,12 @@ export async function create_rebuttal(config: config) {
             return users;
         },
 
-        setRoom: async function (socket: rebuttalSocket, roomid: RoomUUID) {
-            // TODO sendToAll appears to not do what I'd want
-            const room = await this.storage.getRoomByID(roomid);
+        setRoom: async function (socket: rebuttalSocket, roomid: RoomUUID | null) {
+            const room = roomid ? await this.storage.getRoomByID(roomid) : null;
             // Can only 'join' media rooms
             if (room && room.type !== 'voice') {
                 return;
             }
-            // Do action on same room
             if (roomid == socket.currentRoom) {
                 return;
             }
@@ -562,19 +571,42 @@ export async function create_rebuttal(config: config) {
                 console.log("User UUID invalid in setRoom");
                 return;
             }
+
+            if (roomid !== null) {
+                for (const other of this.connections) {
+                    if (other !== socket && other.id === socket.id && other.currentRoom !== null) {
+                        const prev_room = other.currentRoom;
+                        other.currentRoom = null;
+                        other.livestate = false;
+                        other.livelabel = '';
+                        other.talking = false;
+                        this.sendToAllV1({
+                            type: 'leaveRoom',
+                            userid: socket.id,
+                            roomid: prev_room,
+                        });
+                    }
+                }
+            }
+
             if (socket.currentRoom) {
-                this.sendToAll(this.connections, {
+                const prev_room = socket.currentRoom;
+                socket.currentRoom = null;
+                socket.livestate = false;
+                socket.livelabel = '';
+                socket.talking = false;
+                this.sendToAllV1({
                     type: 'leaveRoom',
                     userid: socket.id,
-                    roomid: socket.currentRoom,
+                    roomid: prev_room,
                 });
             }
             socket.currentRoom = roomid;
             if (roomid) {
-                this.sendToAll(this.connections, {
+                this.sendToAllV1({
                     type: 'joinRoom',
                     userid: socket.id,
-                    roomid: socket.currentRoom,
+                    roomid,
                 });
             }
             await this.sendUpdateRooms();
@@ -599,6 +631,12 @@ export async function create_rebuttal(config: config) {
             }
 
             return array;
+        },
+
+        getVoiceSocket(id: UserUUID): rebuttalSocket | undefined {
+            return this.connections.find(
+                (c) => c.protocol_version === 'v1' && c.id === id && c.currentRoom !== null,
+            );
         },
 
         getGroups: async function () {
@@ -627,7 +665,7 @@ export async function create_rebuttal(config: config) {
                 });
                 // Can't cancel a disconnection
                 if (ws.id) {
-                    this.sendToAll(this.connections, {
+                    this.sendToAllV1({
                         type: 'disconnect',
                         userid: ws.id,
                     });
