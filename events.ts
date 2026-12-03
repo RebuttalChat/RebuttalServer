@@ -95,6 +95,7 @@ export const event = {
         this.register('userdelete');
         this.register('userchangename');
         this.register('usercontextmenucallback');
+        this.register('userwindowinputcallback');
 
         this.register('roomcreate');
         this.register('roomdelete');

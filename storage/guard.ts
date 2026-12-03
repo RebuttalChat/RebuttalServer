@@ -240,9 +240,10 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
         },
 
         removeMessage: async function (roomid, messageid) {
+            const prev = await this.getMessage(roomid, messageid);
             await this.updateMessage({
                 text: '*Message Removed*',
-                userid: null,
+                userid: prev ? prev.userid : null,
                 roomid: roomid,
                 idx: messageid,
                 img: null,
@@ -250,10 +251,11 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
                 height: null,
                 width: null,
                 tags: [],
-                type: null,
-                username: ''
+                type: prev ? prev.type : null,
+                username: prev ? prev.username : '',
             });
         },
+
 
         getMessage: async function (roomid, messageid) {
             is_string(roomid);

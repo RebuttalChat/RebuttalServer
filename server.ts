@@ -21,7 +21,7 @@ import {
 import { type StorageInterface } from './storage/interface.ts';
 import { env } from 'process';
 import { v4 as uuidv4 } from 'uuid';
-import { type v1_shared_room, type v1_shared_user, type UserUUID, type RoomUUID } from './protocols/iface/v1/shared.iface.ts';
+import { type v1_shared_room, type v1_shared_user, type UserUUID, type RoomUUID, type v1_shared_custom_window } from './protocols/iface/v1/shared.iface.ts';
 import { type any_stc_packet } from './protocols/iface/all.iface.ts';
 import { checker } from './protocols/checker.ts';
 
@@ -95,7 +95,8 @@ export interface rebuttal {
     setRoom(socket: rebuttalSocket, id: RoomUUID | null): Promise<void>;
     getGroups(): Promise<PermissionsStorage>;
     getVoiceSocket(id: UserUUID): rebuttalSocket | undefined;
-    presentCustomWindow(socket: rebuttalSocket, window: unknown): void; // TODO, Clean up, move to v1
+    presentCustomWindow(socket: rebuttalSocket, window: v1_shared_custom_window): void;
+    closeCustomWindow(ws: rebuttalSocket, windowid: string): void;
 }
 
 export type rebuttalInternal = rebuttal & {
@@ -114,6 +115,7 @@ export type rebuttalInternal = rebuttal & {
 export async function create_rebuttal(config: config) {
     const app = express();
     app.use('/invite', express.static('invite'));
+    app.use('/uploads', express.static('./uploads'));
     const plugins: pluginInterface[] = [];
     let storage = null;
     if (config.test_mode) {
@@ -320,8 +322,7 @@ export async function create_rebuttal(config: config) {
             });
         },
 
-        presentCustomWindow: function (ws: rebuttalSocket, window: unknown) {
-            // TODO Check sanity of window before sending?
+        presentCustomWindow: function (ws: rebuttalSocket, window: v1_shared_custom_window) {
             this.sendTo(ws, { type: 'presentcustomwindow', window });
         },
 
@@ -334,6 +335,9 @@ export async function create_rebuttal(config: config) {
                     client.close();
                 }
             }
+        },
+        closeCustomWindow(ws: rebuttalSocket, windowid: string) {
+            this.sendTo(ws, { type: 'closecustomwindow', windowid });
         },
 
         sendToID: function (id: UserUUID, message: any_stc_packet) {

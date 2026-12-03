@@ -566,47 +566,58 @@ export const protocolv1 = {
             case 'removemessage':
                 {
                     if (
-                        await server.storage.getAccountPermission(
-                            socket.id,
-                            'changeMessage',
-                        )
+                        packet.roomid &&
+                        packet.messageid !== undefined &&
+                        packet.messageid !== null
                     ) {
-                        if (
-                            packet.roomid &&
-                            packet.messageid !== undefined &&
-                            packet.messageid !== null
-                        ) {
-                            const previous_message =
-                                await server.storage.getMessage(
-                                    packet.roomid,
-                                    packet.messageid,
-                                );
-                            const message = {
-                                text: '*Message Removed*',
-                                userid: null,
-                            };
-                            const return_event = await event.trigger('messagechange', {
+                        const previous_message =
+                            await server.storage.getMessage(
+                                packet.roomid,
+                                packet.messageid,
+                            );
+                        if (!previous_message) {
+                            server.sendTo(socket, {
+                                type: 'error',
+                                message: 'Message not found',
+                            });
+                            return;
+                        }
+                        const is_own = previous_message.userid === socket.id;
+                        const can_remove_any =
+                            await server.storage.getAccountPermission(
+                                socket.id,
+                                'removeMessage',
+                            );
+                        if (!is_own && !can_remove_any) {
+                            server.sendTo(socket, {
+                                type: 'error',
+                                message: 'Permission denied "removeMessage"',
+                            });
+                            return;
+                        }
+                        const message = {
+                            text: '*Message Removed*',
+                            userid: previous_message.userid,
+                        };
+                        const return_event = await event.trigger(
+                            'messagechange',
+                            {
                                 roomUuid: packet.roomid,
                                 newMessage: message,
                                 oldMessage: previous_message,
-                            });
-                            if (!return_event.cancelled) {
-                                await server.storage.removeMessage(
-                                    packet.roomid,
-                                    packet.messageid,
-                                );
-                                await server.sendUpdatesMessages(packet.roomid);
-                            }
-                        } else {
-                            server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
-                            });
+                            },
+                        );
+                        if (!return_event.cancelled) {
+                            await server.storage.removeMessage(
+                                packet.roomid,
+                                packet.messageid,
+                            );
+                            await server.sendUpdatesMessages(packet.roomid);
                         }
                     } else {
                         server.sendTo(socket, {
                             type: 'error',
-                            message: 'Permission denied "removeMessage"',
+                            message: 'Not enough info',
                         });
                     }
                 }
