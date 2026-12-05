@@ -35,6 +35,8 @@ export interface config {
     serverimg?: string;
     gravatarfallback?: string;
     infinitesignup?: string;
+    externaldomain?: string | null;
+    externalport?: number | null;
     test_mode?: boolean;
 }
 
@@ -97,6 +99,7 @@ export interface rebuttal {
     getVoiceSocket(id: UserUUID): rebuttalSocket | undefined;
     presentCustomWindow(socket: rebuttalSocket, window: v1_shared_custom_window): void;
     closeCustomWindow(ws: rebuttalSocket, windowid: string): void;
+    getExternalUrl(path?: string): string | null;
 }
 
 export type rebuttalInternal = rebuttal & {
@@ -767,7 +770,21 @@ export async function create_rebuttal(config: config) {
                 .catch((e) => {
                     console.log(e);
                 });
-        }
+        },
+        getExternalUrl(path = ''): string | null {
+            const domain = this.config.externaldomain?.trim();
+            if (!domain) {
+                return null;
+            }
+            const clean_domain = domain.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+            const port_part =
+                typeof this.config.externalport === 'number' && this.config.externalport > 0
+                    ? `:${this.config.externalport}`
+                    : '';
+            const clean_path = path ? (path.startsWith('/') ? path : `/${path}`) : '';
+            return `https://${clean_domain}${port_part}${clean_path}`;
+        },
+
     };
     await rebuttal.populateNewConfig();
     // Prepare event system

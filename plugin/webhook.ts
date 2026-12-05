@@ -1,21 +1,312 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-argument */
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 /* eslint-disable @typescript-eslint/require-await */
-
-// TODO Come back to clean up webhook typing
-import express from 'express';
+import express, { type Request } from 'express';
 import crypto from 'crypto';
 import { type pluginInterface } from './interface.ts';
 import { event, priority } from '../events.ts';
 import { type rebuttal } from '../server.ts';
 import { type RoomStorage } from '../storage/types.ts';
+import {
+    type v1_shared_custom_window,
+    type v1_shared_ui_node,
+} from '../protocols/iface/v1/shared.iface.ts';
+
+const plugin_name = "webhook";
+const webhook_window_prefix = 'manage-webhooks:';
+
+interface RawBodyRequest extends Request {
+    rawBody?: Buffer;
+}
+
+interface FormattedWebhookPost {
+    username: string;
+    text: string;
+    img?: string | null;
+    url?: string | null;
+}
+
+function generate_secret(): string {
+    return crypto.randomBytes(32).toString('hex');
+}
+
+function safe_equal_utf8(a: string, b: string): boolean {
+    const buf_a = Buffer.from(a, 'utf8');
+    const buf_b = Buffer.from(b, 'utf8');
+    if (buf_a.length !== buf_b.length) {
+        return false;
+    }
+    return crypto.timingSafeEqual(buf_a, buf_b);
+}
+
+/* As soon as a user opens the window, have a secret made ready */
+async function ensure_room_secret(server: rebuttal, room_id: string): Promise<string> {
+    const existing = await server.storage.getPluginData(plugin_name, room_id);
+    if (existing && existing.trim().length > 0) {
+        return existing;
+    }
+    const created = generate_secret();
+    await server.storage.setPluginData(plugin_name, room_id, created);
+    await server.storage.getPluginData(plugin_name, room_id);
+
+    return created;
+}
+
+/* Potential shapes of webhook payloads we've seen */
+interface webhook_payload {
+    [key: string]: unknown;
+    action?: string;
+    issue?: {
+        title?: string;
+        body?: string | null;
+        html_url?: string;
+    };
+    comment?: {
+        body?: string | null;
+    };
+    repository?: {
+        full_name?: string;
+        html_url?: string;
+    };
+    sender?: {
+        login?: string;
+        full_name?: string;
+        avatar_url?: string;
+    };
+    commits?: {
+        message?: string;
+    }[];
+    forkee?: {
+        full_name?: string;
+        html_url?: string;
+    };
+}
+
+/* Runtime type sanity helpers */
+function is_string_record(val: unknown): val is { [key: string]: string } {
+    if (typeof val !== 'object' || val === null || Array.isArray(val)) {
+        return false;
+    }
+    return Object.values(val).every((v) => typeof v === 'string');
+}
+
+function is_record(val: unknown): val is { [key: string]: unknown } {
+    return typeof val === 'object' && val !== null && !Array.isArray(val);
+}
+
+function parse_webhook_payload(body: unknown): webhook_payload | null {
+    if (!is_record(body)) {
+        return null;
+    }
+    if (typeof body.payload === 'string') {
+        const parsed: unknown = JSON.parse(body.payload);
+        return is_record(parsed) ? parsed : null;
+    }
+    return body;
+}
+
+/* Build a window per room, to avoid reuse and having to cache RoomUUID */
+function build_webhook_window(
+    server: rebuttal,
+    room: RoomStorage,
+    secret: string | null,
+    status_text?: string,
+): v1_shared_custom_window {
+    const external_url = server.getExternalUrl('/webhook/');
+    const url_nodes: v1_shared_ui_node[] = external_url
+        ? [
+            {
+                type: 'textinput',
+                id: 'webhook_url',
+                label: 'Payload URL',
+                value: external_url,
+            },
+        ]
+        : [
+            {
+                type: 'textinput',
+                id: 'webhook_url',
+                label: 'Webhook Endpoint Path',
+                value: '/webhook/',
+            },
+            {
+                type: 'text',
+                content:
+                    'This server does not have an external domain configured. Prepend your server origin (for example, https://example.com/webhook/) in your provider.',
+                style: 'caption',
+            },
+        ];
+    const section_children: v1_shared_ui_node[] = [...url_nodes];
+    if (secret) {
+        section_children.push({
+            type: 'textinput',
+            id: 'webhook_secret',
+            label: 'Webhook Secret',
+            value: secret,
+        });
+    } else {
+        section_children.push({
+            type: 'text',
+            content: 'Webhook disabled for this room. Click "Regenerate Secret" to enable.',
+            style: 'caption',
+        });
+    }
+
+    const body_children: v1_shared_ui_node[] = [];
+
+    if (status_text) {
+        body_children.push({
+            type: 'text',
+            content: status_text,
+            style: 'caption',
+        });
+    }
+    /* Put it all together */
+    return {
+        windowid: `${webhook_window_prefix}${room.id}`,
+        title: `Manage Webhooks — #${room.name}`,
+        width: 500,
+        body: {
+            type: 'vstack',
+            spacing: 12,
+            children: body_children,
+        },
+        actions: [
+            {
+                id: `webhook:${room.id}:regenerate`,
+                label: 'Regenerate Secret',
+                style: 'default',
+                closeWindow: false,
+            },
+            {
+                id: `webhook:${room.id}:revoke`,
+                label: 'Disable',
+                style: 'destructive',
+                closeWindow: false,
+            },
+            {
+                id: `webhook:${room.id}:test_ping`,
+                label: 'Test Ping',
+                style: 'default',
+                closeWindow: false,
+            },
+            {
+                id: `webhook:${room.id}:close`,
+                label: 'Close',
+                style: 'suggested',
+                closeWindow: true,
+            },
+        ],
+
+    };
+}
+/* The hash is not only auth, it is also the way to remember which Room it goes to */
+async function resolve_room_from_request(
+    server: rebuttal,
+    req: RawBodyRequest,
+): Promise<RoomStorage | null> {
+    const all_data = await server.storage.getAllPluginData(plugin_name);
+    if (!all_data) {
+        return null;
+    }
+    /* Try a few different options */
+    const xhub_sig = req.header('X-Hub-Signature-256');
+    const gitlab_token = req.header('X-Gitlab-Token');
+    const auth_header = req.header('Authorization');
+    const bearer_token =
+        auth_header && auth_header.toLowerCase().startsWith('bearer ')
+            ? auth_header.slice(7).trim()
+            : null;
+    const direct_secret = gitlab_token ?? req.header('X-Webhook-Secret') ?? bearer_token;
+
+    for (const [room_id, secret] of Object.entries(all_data)) {
+        if (typeof secret !== 'string' || secret.length === 0) {
+            continue;
+        }
+
+        let matched = false;
+        if (xhub_sig && req.rawBody) {
+            const expected =
+                'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody).digest('hex');
+            matched = safe_equal_utf8(expected, xhub_sig);
+        } else if (direct_secret) {
+            matched = safe_equal_utf8(secret, direct_secret);
+        }
+
+        if (matched) {
+            const room = await server.storage.getRoomByID(room_id);
+            if (room && room.type === 'text') {
+                return room;
+            }
+        }
+    }
+    return null;
+}
+
+function format_generic_or_chat_payload(
+    body: { [key: string]: unknown },
+): FormattedWebhookPost | null {
+    if (typeof body.content === 'string' && body.content.trim().length > 0) {
+        return {
+            username: typeof body.username === 'string' ? body.username : 'Webhook',
+            text: body.content,
+            img: typeof body.avatar_url === 'string' ? body.avatar_url : null,
+            url: typeof body.url === 'string' ? body.url : null,
+        };
+    }
+    if (typeof body.text === 'string' && body.text.trim().length > 0) {
+        const img =
+            typeof body.img === 'string'
+                ? body.img
+                : typeof body.avatar_url === 'string'
+                    ? body.avatar_url
+                    : typeof body.icon_url === 'string'
+                        ? body.icon_url
+                        : null;
+        return {
+            username: typeof body.username === 'string' ? body.username : 'Webhook',
+            text: body.text,
+            img,
+            url: typeof body.url === 'string' ? body.url : null,
+        };
+    }
+    if (typeof body.title === 'string' && typeof body.message === 'string') {
+        return {
+            username: typeof body.username === 'string' ? body.username : 'Webhook',
+            text: `*${body.title}*\n${body.message}`,
+            img: typeof body.img === 'string' ? body.img : null,
+            url: typeof body.url === 'string' ? body.url : null,
+        };
+    }
+    return null;
+}
+
+
+async function post_webhook_message(
+    server: rebuttal,
+    room_id: string,
+    opts: {
+        username: string;
+        text: string;
+        img?: string | null;
+        url?: string | null;
+    },
+): Promise<void> {
+    await server.storage.addNewMessage({
+        type: 'webhook',
+        img: opts.img ?? null,
+        username: opts.username,
+        text: opts.text,
+        url: opts.url ?? null,
+        roomid: room_id,
+        idx: null,
+        height: null,
+        width: null,
+        userid: null,
+        tags: [],
+    });
+    await server.sendUpdatesMessages(room_id);
+}
 
 type WebhookPlugin = pluginInterface & {
-    getRoomForHash(hash: string, payload: string): Promise<RoomStorage | null>;
     server: rebuttal | null;
 };
 
@@ -25,59 +316,129 @@ export const webhookplugin: WebhookPlugin = {
 
     start: async function (server: rebuttal) {
         this.server = server;
-        // Listen for serverprep - before start
+        /* Listen for serverprep - before start */
         event.listen('serverprep', priority.NORMAL, (_event) => {
-            // Add a context menu option to text rooms
             server.contextmenu.textroom.push({
                 label: 'Manage Webhooks',
-                permissionRequired: 'renameRoom', //TODO Not this
+                permissionRequired: 'manageWebhooks',
                 option: 'managewebhooks',
             });
         });
-        // Listen for users clicking a context menu item
-        event.listen(
-            'usercontextmenucallback',
-            priority.NORMAL,
-            (event) => {
-                const { option, value, ref } = event;
-                if (option === 'managewebhooks') {
-                    // Show Gui managing webhooks
-                    const window = {
-                        type: 'div',
-                        children: [
-                            {
-                                type: 'input',
-                                inputtype: 'button',
-                                value: 'Regenerate webhook',
-                            },
-                            {
-                                type: 'input',
-                                inputtype: 'hidden',
-                                value,
-                            },
-                            {
-                                type: 'span',
-                                text: '',
-                            },
-                        ],
-                    };
-                    server.presentCustomWindow(ref, window);
+        /* Listen for users clicking a context menu item */
+        event.listen('usercontextmenucallback', priority.NORMAL, (ev) => {
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            const { userUuid, option, value, ref } = ev;
+            if (option !== 'managewebhooks') {
+                return;
+            }
+            if (typeof userUuid !== 'string' || typeof value !== 'string') {
+                return;
+            }
+
+            void (async () => {
+                const room = await server.storage.getRoomByID(value);
+                if (!room || room.type !== 'text') {
+                    return;
                 }
-            },
-        );
+                const secret = await ensure_room_secret(server, room.id);
+                /* From a context menu item to a window */
+                server.sendTo(ref, {
+                    type: 'presentcustomwindow',
+                    window: build_webhook_window(server, room, secret),
+                });
+            })();
+        });
+        /* Listen for window button clicks (webhook:<room_id>:<action>) */
+        event.listen('userwindowinputcallback', priority.NORMAL, (ev) => {
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            const { inputId, inputValues, userUuid, ref } = ev;
+            if (typeof userUuid !== 'string' || typeof inputId !== 'string') {
+                return;
+            }
+            if (!inputId.startsWith('webhook:')) {
+                return;
+            }
+            const parts = inputId.split(':');
+            if (parts.length !== 3) {
+                return;
+            }
+            const room_id = parts[1];
+            const action = parts[2];
+            if (!room_id || !action) {
+                return;
+            }
+
+            void (async () => {
+                const room = await server.storage.getRoomByID(room_id);
+                if (!room || room.type !== 'text') {
+                    return;
+                }
+
+                switch (action) {
+                    case 'regenerate': {
+                        const next_secret = generate_secret();
+                        await server.storage.setPluginData(plugin_name, room.id, next_secret);
+                        server.sendTo(ref, {
+                            type: 'presentcustomwindow',
+                            window: build_webhook_window(
+                                server,
+                                room,
+                                next_secret,
+                                'Generated a new webhook secret. Previous secret is now invalid.',
+                            ),
+                        });
+                        break;
+                    }
+                    case 'revoke': {
+                        await server.storage.deletePluginData(plugin_name, room.id);
+                        server.sendTo(ref, {
+                            type: 'presentcustomwindow',
+                            window: build_webhook_window(
+                                server,
+                                room,
+                                null,
+                                'Webhook disabled for this room.',
+                            ),
+                        });
+                        break;
+                    }
+                    case 'test_ping': {
+                        const current_secret = await server.storage.getPluginData(
+                            plugin_name,
+                            room.id,
+                        );
+                        const inputs = is_string_record(inputValues) ? inputValues : {};
+                        const sender_name = inputs['webhook_url']
+                            ? `Webhook (${inputs['webhook_url']})`
+                            : 'Webhook Test';
+                        await post_webhook_message(server, room.id, {
+                            username: sender_name,
+                            text: 'Webhook test ping received.',
+                        });
+                        server.sendTo(ref, {
+                            type: 'presentcustomwindow',
+                            window: build_webhook_window(
+                                server,
+                                room,
+                                current_secret,
+                                'Test ping message posted to room.',
+                            ),
+                        });
+                        break;
+                    }
+                    default:
+                        break;
+                }
+            })();
+        });
 
         console.log('Webhook started');
-
+        /* claim /webhook/ on main HTTPs server to receive messages */
         server.app.use(
             '/webhook/',
             express.json({
-                verify: (req, res, buf, encoding) => {
-                    if (encoding !== 'utf8') {
-                        throw new Error('Webhook not utf-8');
-                    }
-                    //if (buf && buf.length) {
-                    //    req.rawBody = buf.toString('utf8');
-                    //}
+                verify: (req: RawBodyRequest, _res, buf) => {
+                    req.rawBody = buf;
                 },
             }),
         );
@@ -85,268 +446,142 @@ export const webhookplugin: WebhookPlugin = {
             '/webhook/',
             express.urlencoded({
                 extended: true,
+                verify: (req: RawBodyRequest, _res, buf) => {
+                    req.rawBody = buf;
+                },
             }),
         );
-        server.app.post('/webhook/', async (req, res) => {
-            console.log('Incomming webhook');
-            const xhub_sig = req.header('X-Hub-Signature-256');
-            if (!xhub_sig) {
-                return;
-            }
-            const raw_body = req.body;
-            const room = await webhookplugin.getRoomForHash(xhub_sig, raw_body);
-            if (!room || room === null) {
+        server.app.post('/webhook/', async (req: RawBodyRequest, res) => {
+            const room = await resolve_room_from_request(server, req);
+            if (!room) {
                 console.log('Webhook payload rejected');
                 res.status(404).end();
                 return;
             }
-            let payload: any;
-            if (req.body.payload) {
-                payload = JSON.parse(req.body.payload);
-            } else {
-                payload = req.body;
-            }
+
+            const payload = parse_webhook_payload(req.body);
             if (!payload) {
-                console.log(req.body);
+                res.status(400).end();
                 return;
             }
-            if ('action' in payload) {
+
+            const sender_login = payload.sender?.login ?? 'GitHub';
+            const sender_avatar = payload.sender?.avatar_url ?? null;
+            const repo_name = payload.repository?.full_name ?? 'repository';
+            const repo_url = payload.repository?.html_url ?? null;
+            const issue_title = payload.issue?.title ?? 'Untitled';
+            const issue_url = payload.issue?.html_url ?? repo_url;
+
+            if (typeof payload.action === 'string') {
                 switch (payload.action) {
-                    case 'opened':
-                        {
-                            let m =
-                                "Opened Issue : '" +
-                                payload.issue.title +
-                                "' in " +
-                                payload.repository.full_name;
-                            if (payload.issue.body && payload.issue.body !== '') {
-                                m += '  \n' + payload.issue.body;
-                            }
-                            await server.storage.addNewMessage({
-                                type: 'webhook',
-                                img: payload.sender.avatar_url,
-                                username: payload.sender.login,
-                                text: m,
-                                url: payload.issue.html_url,
-                                roomid: room.id,
-                                idx: null,
-                                height: null,
-                                width: null,
-                                userid: null,
-                                tags: []
-                            });
-                            await server.sendUpdatesMessages(room.id);
+                    case 'opened': {
+                        let m = `Opened Issue : '${issue_title}' in ${repo_name}`;
+                        if (payload.issue?.body) {
+                            m += `  \n${payload.issue.body}`;
                         }
+                        await post_webhook_message(server, room.id, {
+                            img: sender_avatar,
+                            username: sender_login,
+                            text: m,
+                            url: issue_url,
+                        });
                         break;
-                    case 'labeled':
-                        {
-                            const m =
-                                "Changed labels on issue : '" +
-                                payload.issue.title +
-                                "' in " +
-                                payload.repository.full_name;
-                            await server.storage.addNewMessage({
-                                type: 'webhook',
-                                img: payload.sender.avatar_url,
-                                username: payload.sender.login,
-                                text: m,
-                                url: payload.issue.html_url,
-                                roomid: '',
-                                idx: null,
-                                height: null,
-                                width: null,
-                                userid: null,
-                                tags: []
-                            });
-                            await server.sendUpdatesMessages(room.id);
+                    }
+                    case 'labeled': {
+                        await post_webhook_message(server, room.id, {
+                            img: sender_avatar,
+                            username: sender_login,
+                            text: `Changed labels on issue : '${issue_title}' in ${repo_name}`,
+                            url: issue_url,
+                        });
+                        break;
+                    }
+                    case 'created': {
+                        let m = `Commented on issue : '${issue_title}' in ${repo_name}`;
+                        if (payload.comment?.body) {
+                            m += `  \n${payload.comment.body.replace(/\r\n/g, '  \n')}`;
                         }
+                        await post_webhook_message(server, room.id, {
+                            img: sender_avatar,
+                            username: sender_login,
+                            text: m,
+                            url: issue_url,
+                        });
                         break;
-                    case 'created': // Commented
-                        {
-                            let m =
-                                "Commented on issue : '" +
-                                payload.issue.title +
-                                "' in " +
-                                payload.repository.full_name;
-                            if (payload.comment.body) {
-                                m += payload.comment.body.replaceAll(
-                                    '\r\n',
-                                    '  \n',
-                                );
-                            }
-                            await server.storage.addNewMessage({
-                                type: 'webhook',
-                                img: payload.sender.avatar_url,
-                                username: payload.sender.login,
-                                text: m,
-                                url: payload.issue.html_url,
-                                roomid: '',
-                                idx: null,
-                                height: null,
-                                width: null,
-                                userid: null,
-                                tags: []
-                            });
-                            await server.sendUpdatesMessages(room.id);
-                        }
+                    }
+                    case 'edited': {
+                        await post_webhook_message(server, room.id, {
+                            img: sender_avatar,
+                            username: sender_login,
+                            text: `Edited comment on issue : '${issue_title}' in ${repo_name}`,
+                            url: issue_url,
+                        });
                         break;
-                    case 'edited':
-                        {
-                            const m =
-                                "Edited comment on issue : '" +
-                                payload.issue.title +
-                                "' in " +
-                                payload.repository.full_name;
-                            await server.storage.addNewMessage({
-                                type: 'webhook',
-                                img: payload.sender.avatar_url,
-                                username: payload.sender.login,
-                                text: m,
-                                url: payload.issue.html_url,
-                                roomid: '',
-                                idx: null,
-                                height: null,
-                                width: null,
-                                userid: null,
-                                tags: []
-                            });
-                            await server.sendUpdatesMessages(room.id);
-                        }
+                    }
+                    case 'deleted': {
+                        await post_webhook_message(server, room.id, {
+                            img: sender_avatar,
+                            username: sender_login,
+                            text: `Deleted comment on issue : '${issue_title}' in ${repo_name}`,
+                            url: issue_url,
+                        });
                         break;
-                    case 'deleted':
-                        {
-                            const m =
-                                "Deleted comment on issue : '" +
-                                payload.issue.title +
-                                "' in " +
-                                payload.repository.full_name;
-                            await server.storage.addNewMessage({
-                                type: 'webhook',
-                                img: payload.sender.avatar_url,
-                                username: payload.sender.login,
-                                text: m,
-                                url: payload.issue.html_url,
-                                roomid: '',
-                                idx: null,
-                                height: null,
-                                width: null,
-                                userid: null,
-                                tags: []
-                            });
-                            await server.sendUpdatesMessages(room.id);
-                        }
+                    }
+                    case 'started': {
+                        await post_webhook_message(server, room.id, {
+                            img: sender_avatar,
+                            username: sender_login,
+                            text: `Starred ${repo_name}`,
+                            url: repo_url,
+                        });
                         break;
-                    case 'started':
-                        {
-                            const m = 'Starred ' + payload.repository.full_name;
-                            await server.storage.addNewMessage({
-                                type: 'webhook',
-                                img: payload.sender.avatar_url,
-                                username: payload.sender.login,
-                                text: m,
-                                url: payload.repository.html_url,
-                                roomid: '',
-                                idx: null,
-                                height: null,
-                                width: null,
-                                userid: null,
-                                tags: []
-                            });
-                            await server.sendUpdatesMessages(room.id);
-                        }
+                    }
+                    case 'closed': {
+                        await post_webhook_message(server, room.id, {
+                            img: sender_avatar,
+                            username: sender_login,
+                            text: `Closed '${issue_title}' on ${repo_name}`,
+                            url: issue_url,
+                        });
                         break;
-                    case 'closed':
-                        {
-                            const m =
-                                "Closed '" +
-                                payload.issue.title +
-                                "' on " +
-                                payload.repository.full_name;
-                            await server.storage.addNewMessage({
-                                type: 'webhook',
-                                img: payload.sender.avatar_url,
-                                username: payload.sender.login,
-                                text: m,
-                                url: payload.issue.html_url,
-                                roomid: '',
-                                idx: null,
-                                height: null,
-                                width: null,
-                                userid: null,
-                                tags: []
-                            });
-                            await server.sendUpdatesMessages(room.id);
-                        }
-                        break;
+                    }
                     default:
-                        console.log(payload);
+                        console.log('[webhook] unhandled action:', payload.action);
                         break;
                 }
-            } else if (payload.commits) {
-                let m = 'Pushed commits to ' + payload.repository.full_name;
+            } else if (Array.isArray(payload.commits)) {
+                let m = `Pushed commits to ${repo_name}`;
                 for (const commit of payload.commits) {
-                    m += '\n```\n' + commit.message + '\n```';
+                    if (commit.message) {
+                        m += `\n\`\`\`\n${commit.message}\n\`\`\``;
+                    }
                 }
-                await server.storage.addNewMessage({
-                    type: 'webhook',
-                    img: payload.sender.avatar_url,
-                    username: payload.sender.login,
+                await post_webhook_message(server, room.id, {
+                    img: sender_avatar,
+                    username: sender_login,
                     text: m,
-                    url: payload.repository.html_url,
-                    roomid: '',
-                    idx: null,
-                    height: null,
-                    width: null,
-                    userid: null,
-                    tags: []
+                    url: repo_url,
                 });
-                await server.sendUpdatesMessages(room.id);
             } else if (payload.forkee) {
-                const m =
-                    'Project ' +
-                    payload.forkee.full_name +
-                    ' forked from ' +
-                    payload.repository.full_name;
-                await server.storage.addNewMessage({
-                    type: 'webhook',
-                    img: payload.sender.avatar_url,
-                    username: payload.sender.full_name,
-                    text: m,
-                    url: payload.forkee.html_url,
-                    roomid: '',
-                    idx: null,
-                    height: null,
-                    width: null,
-                    userid: null,
-                    tags: []
+                const fork_name = payload.forkee.full_name ?? 'fork';
+                await post_webhook_message(server, room.id, {
+                    img: sender_avatar,
+                    username: payload.sender?.full_name ?? sender_login,
+                    text: `Project ${fork_name} forked from ${repo_name}`,
+                    url: payload.forkee.html_url ?? repo_url,
                 });
-                await server.sendUpdatesMessages(room.id);
             } else {
-                // No idea what it is
-                console.log(payload);
+                const generic_post = format_generic_or_chat_payload(payload);
+                if (generic_post) {
+                    await post_webhook_message(server, room.id, generic_post);
+                } else {
+                    console.log('[webhook] unhandled payload:', payload);
+                }
             }
 
             res.status(200).end();
         });
     },
-    getRoomForHash: async function (hash, payload) {
-        let r = null;
-        if (this.server === null) {
-            throw new Error('Null server in webhook');
-        }
-
-        const rooms = await this.server.storage.getAllRooms();
-
-        for (const room of rooms) {
-            if (room.type == 'text') {
-                const hmac = crypto.createHmac('sha256', room.id);
-                const room_hash = 'sha256=' + hmac.update(payload).digest('hex');
-                if (room_hash === hash) {
-                    r = room;
-                }
-            }
-        }
-        return r;
-    },
 };
+
 export default webhookplugin;

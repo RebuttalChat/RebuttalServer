@@ -208,14 +208,14 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         expect(messages[0]).toMatchObject({
             idx: 15,
             text: '*Message Removed*',
-            userid: null,
+            userid: user_uuid,
         });
 
         expect(await storage.getMessage(uuidv4(), 0)).toBeNull();
         expect(await storage.getMessage(room_uuid, 10000)).toBeNull();
         expect(await storage.getMessage(room_uuid, 15)).toMatchObject({
             text: '*Message Removed*',
-            userid: null,
+            userid: user_uuid,
         });
         await storage.exit();
     });

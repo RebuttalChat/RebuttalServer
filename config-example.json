@@ -6,5 +6,7 @@
     "gravatarfallback": "monsterid",
     "plugins": ["webhook"],
     "keypath": "key.pem",
-    "certpath": "cert.pem"
+    "certpath": "cert.pem",
+    "externaldomain": "example.com",
+    "externalport": 443
 }
