@@ -72,10 +72,10 @@ describe('protocol v1', () => {
 
         for (let i = 0; i < 100; i++) {
             const message: v1_shared_message_real = {
-                roomid: room_prefilled.id,
-                userid: user.id,
+                room_id: room_prefilled.id,
+                user_id: user.id,
                 text: 'Message ' + i,
-                username: user.name,
+                user_name: user.name,
                 tags: [],
                 url: null,
                 type: null,
@@ -1164,7 +1164,7 @@ describe('protocol v1', () => {
                     reply.roomList.some(
                         (r: v1_shared_room) =>
                             r.id === room_voice.id &&
-                            r.userlist.some((u) => u.id === user.id),
+                            r.user_list.some((u) => u.id === user.id),
                     ),
                 { timeout: 1000 },
             )

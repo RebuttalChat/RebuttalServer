@@ -131,8 +131,8 @@ export async function create_rebuttal(config: config) {
         contextmenu: {
             user: new Array<contextMenu>(),
             room: new Array<contextMenu>(),
-            textroom: new Array<contextMenu>(),
-            voiceroom: new Array<contextMenu>(),
+            text_room: new Array<contextMenu>(),
+            voice_room: new Array<contextMenu>(),
             message: new Array<contextMenu>(),
         },
         connections: new Array<rebuttalSocket>(),
@@ -241,7 +241,7 @@ export async function create_rebuttal(config: config) {
         },
 
         presentCustomWindow: function (ws: rebuttalSocket, window: v1_shared_custom_window) {
-            this.sendTo(ws, { type: 'presentcustomwindow', window });
+            this.sendTo(ws, { type: 'present_custom_window', window });
         },
 
         disconnectId: function (id: UserUUID) {
@@ -254,8 +254,8 @@ export async function create_rebuttal(config: config) {
                 }
             }
         },
-        closeCustomWindow(ws: rebuttalSocket, windowid: string) {
-            this.sendTo(ws, { type: 'closecustomwindow', windowid });
+        closeCustomWindow(ws: rebuttalSocket, window_id: string) {
+            this.sendTo(ws, { type: 'close_custom_window', window_id });
         },
 
         sendToID: function (id: UserUUID, message: any_stc_packet) {
@@ -310,8 +310,8 @@ export async function create_rebuttal(config: config) {
 
         sendUpdateUsers: async function () {
             this.sendToAllV1({
-                type: 'updateUsers',
-                userList: await this.updateUsers(),
+                type: 'update_users',
+                user_list: await this.updateUsers(),
             });
         },
 
@@ -321,8 +321,8 @@ export async function create_rebuttal(config: config) {
                 segnum = 0;
             }
             this.sendToAllV1({
-                type: 'updateText',
-                roomid: roomid,
+                type: 'update_text',
+                room_id: roomid,
                 segment: segnum,
                 messages: await this.storage.getTextForRoom(roomid, segnum),
             });
@@ -330,8 +330,8 @@ export async function create_rebuttal(config: config) {
 
         sendUpdateRooms: async function () {
             this.sendToAllV1({
-                type: 'updateRooms',
-                roomList: await this.updateRooms(),
+                type: 'update_rooms',
+                room_list: await this.updateRooms(),
             });
         },
 
@@ -347,9 +347,9 @@ export async function create_rebuttal(config: config) {
                     const user: v1_shared_user = {
                         id: connection.id,
                         name: connection.name,
-                        livestate: connection.livestate,
-                        livelabel: connection.livelabel,
-                        currentRoom: connection.currentRoom,
+                        live_state: connection.livestate,
+                        live_label: connection.livelabel,
+                        current_rooms: [connection.currentRoom],
                         talking: false,
                         suppress: false,
                         status: false,
@@ -423,31 +423,22 @@ export async function create_rebuttal(config: config) {
             if (!('hidden' in account)) {
                 account.hidden = false;
             }
-            let livestate = false;
-            let livelabel = '';
             let connected = false;
             let suppressed = false;
             let talking = false;
-            let current_room = null;
+            let live_label = "";
+            let live_state = false;
+            const current_rooms: RoomUUID[] = [];
             for (const connection of this.connections) {
                 if (connection.id && connection.id === account.id) {
                     connected = true;
-                    if (
-                        connection.livestate &&
-                        connection.livelabel.length > 0
-                    ) {
-                        livestate = true;
-                        livelabel = connection.livelabel;
+                    if (connection.suppress) suppressed = true;
+                    if (connection.talking) talking = true;
+                    if (connection.currentRoom && !current_rooms.includes(connection.currentRoom)) {
+                        current_rooms.push(connection.currentRoom);
                     }
-                    if (connection.suppress) {
-                        suppressed = true;
-                    }
-                    if (connection.talking) {
-                        talking = true;
-                    }
-                    if (connection.currentRoom) {
-                        current_room = connection.currentRoom;
-                    }
+                    if (connection.livelabel != "") live_label = connection.livelabel;
+                    if (connection.livestate) live_state = true;
                 }
             }
             const user: v1_shared_user = {
@@ -458,9 +449,9 @@ export async function create_rebuttal(config: config) {
                 hidden: account.hidden ? account.hidden : false,
                 suppress: suppressed,
                 talking,
-                livelabel,
-                livestate,
-                currentRoom: current_room,
+                live_label,
+                live_state,
+                current_rooms,
             };
             return user;
         },
@@ -503,9 +494,9 @@ export async function create_rebuttal(config: config) {
                         other.livelabel = '';
                         other.talking = false;
                         this.sendToAllV1({
-                            type: 'leaveRoom',
-                            userid: socket.id,
-                            roomid: prev_room,
+                            type: 'leave_room',
+                            user_id: socket.id,
+                            room_id: prev_room,
                         });
                     }
                 }
@@ -518,17 +509,17 @@ export async function create_rebuttal(config: config) {
                 socket.livelabel = '';
                 socket.talking = false;
                 this.sendToAllV1({
-                    type: 'leaveRoom',
-                    userid: socket.id,
-                    roomid: prev_room,
+                    type: 'leave_room',
+                    user_id: socket.id,
+                    room_id: prev_room,
                 });
             }
             socket.currentRoom = roomid;
             if (roomid) {
                 this.sendToAllV1({
-                    type: 'joinRoom',
-                    userid: socket.id,
-                    roomid,
+                    type: 'join_room',
+                    user_id: socket.id,
+                    room_id: roomid,
                 });
             }
             await this.sendUpdateRooms();
@@ -547,7 +538,7 @@ export async function create_rebuttal(config: config) {
                     id: room.id,
                     name: room.name,
                     type: room.type,
-                    userlist: this.getUsersInRoom(room.id),
+                    user_list: this.getUsersInRoom(room.id),
                     position: room.position
                 });
             }
@@ -589,7 +580,7 @@ export async function create_rebuttal(config: config) {
                 if (ws.id) {
                     this.sendToAllV1({
                         type: 'disconnect',
-                        userid: ws.id,
+                        user_id: ws.id,
                     });
                     const index = this.connections.indexOf(ws);
                     if (index !== -1) {

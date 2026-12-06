@@ -32,29 +32,30 @@ export const protocolv1 = {
         socket.suppress = false;
         server.sendTo(socket, {
             type: 'login',
-            userid: socket.id,
+            user_id: socket.id,
             success: true,
+            conn_uuid: socket.conn_uuid,
         });
         const perms = await server.storage.getGroupPermissionList(user.group);
         server.sendTo(socket, {
-            type: 'updatePerms',
+            type: 'update_perms',
             perms: perms,
         });
         server.sendTo(socket, {
-            type: 'updateGroups',
+            type: 'update_groups',
             groups: await server.getGroups(),
         });
         server.sendTo(socket, {
             type: "welcome",
-            contextmenus: server.contextmenu,
+            context_menus: server.contextmenu,
         });
         // Alert everyone else
         await server.sendUpdateRooms();
         await server.sendUpdateUsers();
-        for (const [userid, state] of server.chatdevStates.entries()) {
+        for (const [user_id, state] of server.chatdevStates.entries()) {
             server.sendTo(socket, {
-                type: 'chatdev',
-                userid,
+                type: 'chat_dev',
+                user_id,
                 video: state.video,
                 audio: state.audio,
             });
@@ -83,7 +84,7 @@ export const protocolv1 = {
                         )
                     ) {
                         await server.storage.generateSignUp(
-                            packet.groupName,
+                            packet.group_name,
                             uuid,
                         );
                         server.sendTo(socket, {
@@ -98,16 +99,16 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'getmessages':
+            case 'get_messages':
                 {
-                    const getsegment = (packet.segment != undefined) ? packet.segment : await server.storage.getTextRoomNewestSegment(packet.roomid);
+                    const getsegment = (packet.segment != undefined) ? packet.segment : await server.storage.getTextRoomNewestSegment(packet.room_id);
                     const returnsegment = await server.storage.getTextForRoom(
-                        packet.roomid,
+                        packet.room_id,
                         getsegment,
                     );
                     server.sendToID(socket.id, {
-                        type: 'updateText',
-                        roomid: packet.roomid,
+                        type: 'update_text',
+                        room_id: packet.room_id,
                         segment: getsegment,
                         messages: returnsegment,
                     });
@@ -117,26 +118,26 @@ export const protocolv1 = {
                 {
                     // Send a notice that this single message has arrived.
                     const allow1 = await event.trigger('messagecreate', {
-                        roomUuid: packet.roomid,
+                        roomUuid: packet.room_id,
                         message: packet.message,
                     });
                     const allow2 = await event.trigger('messagesend', {
                         userUuid: socket.id,
                         userName: socket.name,
-                        roomUuid: packet.roomid,
+                        roomUuid: packet.room_id,
                         message: packet.message,
                     });
                     if (!allow1.cancelled && !allow2.cancelled) {
                         let fileuri: string | null = null;
                         let fileheight: number | null = null;
                         let filewidth: number | null = null;
-                        if (packet.filename && packet.rawfile) {
+                        if (packet.file_name && packet.raw_file) {
                             // TODO File upload before message event?
                             fs.mkdirSync(path.join(this.uploadDir, socket.id), {
                                 recursive: true,
                             });
                             const reg = /[^a-z0-9-_]/gi;
-                            let outputfilename = packet.filename;
+                            let outputfilename = packet.file_name;
                             outputfilename = outputfilename.replace(reg, '');
                             const uuid = uuidv4();
                             const outputuri = path.join(
@@ -151,7 +152,7 @@ export const protocolv1 = {
                             );
 
                             const buffer = Buffer.from(
-                                packet.rawfile,
+                                packet.raw_file,
                                 'base64',
                             );
                             try {
@@ -170,10 +171,10 @@ export const protocolv1 = {
                             }
                         }
                         const full_message = {
-                            roomid: packet.roomid,
+                            room_id: packet.room_id,
                             idx: null,
-                            userid: socket.id,
-                            username: '',
+                            user_id: socket.id,
+                            user_name: '',
                             text: packet.message.text,
                             tags: packet.message.tags,
                             url: packet.message.url,
@@ -185,10 +186,10 @@ export const protocolv1 = {
                         await server.storage.addNewMessage(
                             full_message,
                         );
-                        await server.sendUpdatesMessages(packet.roomid);
+                        await server.sendUpdatesMessages(packet.room_id);
                         server.sendToAllV1({
-                            type: 'sendMessage',
-                            roomid: packet.roomid,
+                            type: 'send_message',
+                            room_id: packet.room_id,
                             message: full_message,
                         });
                     } else {
@@ -196,19 +197,19 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'joinroom':
+            case 'join_room':
                 {
                     // TODO Validate room exists
                     await event.trigger('userjoinroom', {
                         userUuid: socket.id,
                         userName: socket.name,
-                        roomUuid: packet.roomid,
+                        roomUuid: packet.room_id,
                     });
-                    await server.setRoom(socket, packet.roomid);
+                    await server.setRoom(socket, packet.room_id);
                     await server.sendUpdateRooms();
                 }
                 return;
-            case 'leaveroom':
+            case 'leave_room':
                 {
                     if (!socket.currentRoom) {
                         return;
@@ -227,35 +228,34 @@ export const protocolv1 = {
                     if (!socket.currentRoom) {
                         return;
                     }
-                    if (packet.touserid && packet.payload) {
-                        const target = server.getVoiceSocket(packet.touserid);
+                    if (packet.to_user_id && packet.payload) {
+                        const target = server.getVoiceSocket(packet.to_user_id);
                         if (target) {
                             server.sendTo(target, {
                                 type: 'video',
-                                fromuserid: socket.id,
-                                touserid: packet.touserid,
+                                from_user_id: socket.id,
+                                to_user_id: packet.to_user_id,
                                 payload: packet.payload,
                             });
                         }
                     }
                 }
                 return;
-            case 'golive':
+            case 'go_live':
                 {
                     if (!socket.currentRoom) {
                         return;
                     }
                     if ('livelabel' in packet && 'livestate' in packet) {
-                        socket.livestate = packet.livestate;
+                        socket.livestate = packet.live_state;
                         server.sendToAllV1({
-                            type: 'golive',
-                            livestate: packet.livestate,
-                            livelabel: packet.livelabel,
-                            userid: socket.id,
-                            roomid: socket.currentRoom,
+                            type: 'go_live',
+                            live_state: packet.live_state,
+                            live_label: packet.live_label,
+                            user_id: socket.id,
                         });
                         if (packet.livestate) {
-                            socket.livelabel = packet.livelabel;
+                            socket.livelabel = packet.live_label;
                         } else {
                             socket.livelabel = '';
                         }
@@ -268,23 +268,23 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'letmesee':
+            case 'let_me_see':
                 {
                     if (!socket.currentRoom) {
                         return;
                     }
-                    const target = server.getVoiceSocket(packet.touserid);
+                    const target = server.getVoiceSocket(packet.to_user_id);
                     if (target) {
                         server.sendTo(target, {
-                            type: 'letmesee',
-                            touserid: packet.touserid,
-                            fromuserid: socket.id,
+                            type: 'let_me_see',
+                            to_user_id: packet.to_user_id,
+                            from_user_id: socket.id,
                             message: packet.message,
                         });
                     }
                 }
                 return;
-            case 'createroom':
+            case 'create_room':
                 {
                     if (
                         await server.storage.getAccountPermission(
@@ -292,11 +292,11 @@ export const protocolv1 = {
                             'createRoom',
                         )
                     ) {
-                        if (packet.roomType && packet.roomName && packet.position) {
+                        if (packet.room_type && packet.room_name && packet.position) {
                             const room_uuid = uuidv4();
                             await server.storage.createRoom({
-                                type: packet.roomType,
-                                name: packet.roomName,
+                                type: packet.room_type,
+                                name: packet.room_name,
                                 id: room_uuid,
                                 position: packet.position,
                             });
@@ -318,54 +318,7 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'createuser':
-                {
-                    if (
-                        await server.storage.getAccountPermission(
-                            socket.id,
-                            'createUser',
-                        )
-                    ) {
-                        if (
-                            packet.userName &&
-                            packet.groupName &&
-                            packet.email
-                        ) {
-                            const password2: string = uuidv4();
-                            const user_uuid = uuidv4();
-                            await server.storage.createAccount({
-                                id: user_uuid,
-                                name: packet.userName,
-                                group: packet.groupName,
-                                email: packet.email,
-                                password_hash: '',
-                            }, password2);
-                            await event.trigger('usercreate', {
-                                userName: packet.userName,
-                                userUuid: user_uuid,
-                            });
-                            // TODO Send created user credentials
-                            /*server.sendTo(socket, {
-                                type: 'adminMessage',
-                                message:
-                                    'User created with password : ' + password2,
-                            });*/
-                            await server.sendUpdateUsers();
-                        } else {
-                            server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
-                            });
-                        }
-                    } else {
-                        server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "createUser"',
-                        });
-                    }
-                }
-                return;
-            case 'updateroom':
+            case 'update_room':
                 {
                     if (
                         await server.storage.getAccountPermission(
@@ -373,12 +326,12 @@ export const protocolv1 = {
                             'renameRoom',
                         )
                     ) {
-                        if (packet.roomName && packet.roomid) {
+                        if (packet.room_name && packet.room_id) {
                             const room = await server.storage.getRoomByID(
-                                packet.roomid,
+                                packet.room_id,
                             );
                             if (room) {
-                                room.name = packet.roomName;
+                                room.name = packet.room_name;
                                 await server.storage.updateRoom(
                                     room,
                                 );
@@ -398,25 +351,25 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'updateuser':
+            case 'update_user':
                 {
                     if (
                         (await server.storage.getAccountPermission(
                             socket.id,
                             'renameUser',
                         )) ||
-                        socket.id === packet.userid
+                        socket.id === packet.user_id
                     ) {
                         if (
-                            packet.userid &&
-                            packet.userName &&
-                            packet.userName.match(/^[a-zA-Z0-9-_ ]+$/)
+                            packet.user_id &&
+                            packet.user_name &&
+                            packet.user_name.match(/^[a-zA-Z0-9-_ ]+$/)
                         ) {
                             const user2 = await server.storage.getAccountByID(
-                                packet.userid,
+                                packet.user_id,
                             );
                             if (user2) {
-                                user2.name = packet.userName;
+                                user2.name = packet.user_name;
                                 await server.storage.updateAccount(
                                     user2,
                                 );
@@ -436,7 +389,7 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'removeroom':
+            case 'remove_room':
                 {
                     if (
                         await server.storage.getAccountPermission(
@@ -444,11 +397,11 @@ export const protocolv1 = {
                             'removeRoom',
                         )
                     ) {
-                        if (packet.roomid) {
+                        if (packet.room_id) {
                             await event.trigger('roomdelete', {
-                                roomUuid: packet.roomid,
+                                roomUuid: packet.room_id,
                             });
-                            await server.storage.removeRoom(packet.roomid);
+                            await server.storage.removeRoom(packet.room_id);
                             await server.sendUpdateRooms();
                         } else {
                             server.sendTo(socket, {
@@ -464,7 +417,7 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'removeuser':
+            case 'remove_user':
                 {
                     if (
                         await server.storage.getAccountPermission(
@@ -472,9 +425,9 @@ export const protocolv1 = {
                             'removeUser',
                         )
                     ) {
-                        const deleteuser = packet.touserid;
+                        const deleteuser = packet.user_id;
                         if (deleteuser) {
-                            if (packet.withvengence) {
+                            if (packet.with_vengeance) {
                                 // TODO Delete Messages
                                 // TODO Delete Uploads
                             }
@@ -500,7 +453,7 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'updatemessage':
+            case 'update_message':
                 {
                     if (
                         await server.storage.getAccountPermission(
@@ -510,13 +463,13 @@ export const protocolv1 = {
                     ) {
                         if (
                             packet.message &&
-                            packet.message.roomid != null &&
+                            packet.message.room_id != null &&
                             packet.message.idx != null
 
                         ) {
                             const previous_message =
                                 await server.storage.getMessage(
-                                    packet.message.roomid,
+                                    packet.message.room_id,
                                     packet.message.idx,
                                 );
                             if (!previous_message) {
@@ -526,20 +479,20 @@ export const protocolv1 = {
                             const delta = packet.message;
 
                             const new_message: v1_shared_message_real = {
-                                roomid: delta.roomid,
+                                room_id: delta.room_id,
                                 idx: delta.idx,
                                 text: delta.text ? delta.text : previous_message.text,
                                 img: delta.img ? delta.img : previous_message.img,
                                 url: delta.url ? delta.url : previous_message.url,
                                 height: delta.height ? delta.height : previous_message.height,
                                 width: delta.width ? delta.width : previous_message.width,
-                                userid: delta.userid ? delta.userid : previous_message.userid,
+                                user_id: delta.user_id ? delta.user_id : previous_message.user_id,
                                 tags: delta.tags ? delta.tags : previous_message.tags,
                                 type: delta.type ? delta.type : previous_message.type,
-                                username: delta.username ? delta.username : previous_message.username
+                                user_name: delta.user_name ? delta.user_name : previous_message.user_name
                             }
                             const return_event = await event.trigger('messagechange', {
-                                roomUuid: packet.message.roomid,
+                                roomUuid: packet.message.room_id,
                                 newMessage: new_message,
                                 oldMessage: previous_message,
                             });
@@ -547,7 +500,7 @@ export const protocolv1 = {
                                 await server.storage.updateMessage(
                                     new_message,
                                 );
-                                await server.sendUpdatesMessages(packet.message.roomid);
+                                await server.sendUpdatesMessages(packet.message.room_id);
                             }
                         } else {
                             server.sendTo(socket, {
@@ -563,17 +516,17 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'removemessage':
+            case 'remove_message':
                 {
                     if (
-                        packet.roomid &&
-                        packet.messageid !== undefined &&
-                        packet.messageid !== null
+                        packet.room_id &&
+                        packet.message_id !== undefined &&
+                        packet.message_id !== null
                     ) {
                         const previous_message =
                             await server.storage.getMessage(
-                                packet.roomid,
-                                packet.messageid,
+                                packet.room_id,
+                                packet.message_id,
                             );
                         if (!previous_message) {
                             server.sendTo(socket, {
@@ -582,7 +535,7 @@ export const protocolv1 = {
                             });
                             return;
                         }
-                        const is_own = previous_message.userid === socket.id;
+                        const is_own = previous_message.user_id === socket.id;
                         const can_remove_any =
                             await server.storage.getAccountPermission(
                                 socket.id,
@@ -597,22 +550,22 @@ export const protocolv1 = {
                         }
                         const message = {
                             text: '*Message Removed*',
-                            userid: previous_message.userid,
+                            user_id: previous_message.user_id,
                         };
                         const return_event = await event.trigger(
                             'messagechange',
                             {
-                                roomUuid: packet.roomid,
+                                roomUuid: packet.room_id,
                                 newMessage: message,
                                 oldMessage: previous_message,
                             },
                         );
                         if (!return_event.cancelled) {
                             await server.storage.removeMessage(
-                                packet.roomid,
-                                packet.messageid,
+                                packet.room_id,
+                                packet.message_id,
                             );
-                            await server.sendUpdatesMessages(packet.roomid);
+                            await server.sendUpdatesMessages(packet.room_id);
                         }
                     } else {
                         server.sendTo(socket, {
@@ -622,7 +575,7 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'creategroup':
+            case 'create_group':
                 {
                     if (
                         await server.storage.getAccountPermission(
@@ -630,8 +583,8 @@ export const protocolv1 = {
                             'setGroupPerm',
                         )
                     ) {
-                        if (packet.groupName) {
-                            await server.storage.createGroup(packet.groupName);
+                        if (packet.group_name) {
+                            await server.storage.createGroup(packet.group_name);
                             // TODO Reply confirmation?
                         } else {
                             server.sendTo(socket, {
@@ -647,7 +600,7 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'updategroup':
+            case 'update_group':
                 {
                     if (
                         !(await server.storage.getAccountPermission(
@@ -662,7 +615,7 @@ export const protocolv1 = {
                         return;
                     }
 
-                    if (!packet.groupName || !Array.isArray(packet.changes)) {
+                    if (!packet.group_name || !Array.isArray(packet.changes)) {
                         server.sendTo(socket, {
                             type: 'error',
                             message: 'Not enough info',
@@ -673,13 +626,13 @@ export const protocolv1 = {
                     for (const change of packet.changes) {
                         if (change.add !== undefined) {
                             await server.storage.addGroupPermission(
-                                packet.groupName,
+                                packet.group_name,
                                 change.add,
                             );
                         }
                         if (change.remove !== undefined) {
                             await server.storage.removeGroupPermission(
-                                packet.groupName,
+                                packet.group_name,
                                 change.remove,
                             );
                         }
@@ -688,17 +641,17 @@ export const protocolv1 = {
                     const groups = await server.getGroups();
 
                     server.sendToAllV1({
-                        type: 'updateGroups',
+                        type: 'update_groups',
                         groups,
                     });
 
-                    const updated_perms = groups[packet.groupName] ?? [];
+                    const updated_perms = groups[packet.group_name] ?? [];
                     for (const client of server.connections) {
                         if (client.protocol_version !== 'v1' || !client.id) continue;
                         const acc = await server.storage.getAccountByID(client.id);
-                        if (acc && acc.group === packet.groupName) {
+                        if (acc && acc.group === packet.group_name) {
                             server.sendTo(client, {
-                                type: 'updatePerms',
+                                type: 'update_perms',
                                 perms: updated_perms,
                             });
                         }
@@ -707,7 +660,7 @@ export const protocolv1 = {
                 }
                 return;
 
-            case 'removegroup':
+            case 'remove_group':
                 {
                     if (
                         await server.storage.getAccountPermission(
@@ -715,10 +668,10 @@ export const protocolv1 = {
                             'setGroupPerm',
                         )
                     ) {
-                        if (packet.groupName) {
-                            await server.storage.removeGroup(packet.groupName);
+                        if (packet.group_name) {
+                            await server.storage.removeGroup(packet.group_name);
                             server.sendTo(socket, {
-                                type: 'updateGroups',
+                                type: 'update_groups',
                                 groups: await server.getGroups(),
                             });
                         } else {
@@ -735,7 +688,7 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'setusergroup':
+            case 'set_user_group':
                 {
                     if (
                         await server.storage.getAccountPermission(
@@ -743,18 +696,18 @@ export const protocolv1 = {
                             'setUserGroup',
                         )
                     ) {
-                        if (packet.userid && packet.groupName) {
+                        if (packet.user_id && packet.group_name) {
                             await server.storage.setAccountGroup(
-                                packet.userid,
-                                packet.groupName,
+                                packet.user_id,
+                                packet.group_name,
                             );
                             // If the user is logged in, inform them
                             const perms =
                                 await server.storage.getGroupPermissionList(
-                                    packet.groupName,
+                                    packet.group_name,
                                 );
-                            server.sendToID(packet.userid, {
-                                type: 'updatePerms',
+                            server.sendToID(packet.user_id, {
+                                type: 'update_perms',
                                 perms: perms,
                             });
                             await server.sendUpdateUsers();
@@ -772,7 +725,7 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'chatdev':
+            case 'chat_dev':
                 {
                     const voice_socket = server.getVoiceSocket(socket.id);
                     if (voice_socket && voice_socket !== socket) {
@@ -784,14 +737,14 @@ export const protocolv1 = {
                     };
                     server.chatdevStates.set(socket.id, state);
                     server.sendToAllV1({
-                        type: 'chatdev',
-                        userid: socket.id,
+                        type: 'chat_dev',
+                        user_id: socket.id,
                         video: state.video,
                         audio: state.audio,
                     });
                 }
                 return;
-            case 'servermute':
+            case 'server_mute':
                 {
                     if (
                         await server.storage.getAccountPermission(
@@ -799,14 +752,14 @@ export const protocolv1 = {
                             'suppressUser',
                         )
                     ) {
-                        if (packet.userid && typeof packet.suppress == 'boolean') {
+                        if (packet.user_id && typeof packet.suppress == 'boolean') {
                             server.setUserSuppressed(
-                                packet.userid,
+                                packet.user_id,
                                 packet.suppress,
                             );
                             server.sendToAllV1({
-                                type: 'servermute',
-                                userid: packet.userid,
+                                type: 'server_mute',
+                                user_id: packet.user_id,
                                 message: packet.suppress,
                             });
                         }
@@ -824,14 +777,18 @@ export const protocolv1 = {
                     if (talker_id && typeof packet.talking === 'boolean') {
                         server.setUserTalking(talker_id, packet.talking);
                     }
-                    server.sendToAllV1({
-                        type: 'talking',
-                        userid: socket.id,
-                        talking: packet.talking,
-                    });
+
+                    if (socket.currentRoom) {
+                        server.sendToRoom(socket.currentRoom,
+                            {
+                                type: 'room_talking',
+                                user_id: socket.id,
+                                talking: packet.talking,
+                            });
+                    }
                 }
                 return;
-            case 'contextoption':
+            case 'context_option':
                 {
                     if (packet.context && packet.option && packet.value) {
                         await event.trigger('usercontextmenucallback', {
@@ -844,14 +801,15 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'windowinput':
+            case 'window_input':
                 {
-                    if (packet.inputid && packet.value && packet.allinputs) {
+                    if (packet.input_id && packet.value && packet.all_inputs) {
                         await event.trigger('userwindowinputcallback', {
                             userUuid: socket.id,
-                            inputId: packet.inputid,
+                            inputId: packet.input_id,
                             value: packet.value,
-                            inputValues: packet.allinputs,
+                            inputValues: packet.all_inputs,
+                            window_id: packet.window_id,
                             ref: socket,
                         });
                     }

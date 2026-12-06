@@ -21,18 +21,18 @@ export const protocolv0 = {
 
                     console.log('Checking invite');
                     let group = null;
-                    if (packet.signUp === 'signup') {
+                    if (packet.sign_up === 'signup') {
                         if ('infinitesignup' in server.config) {
                             group = server.config.infinitesignup;
                         }
                     } else {
                         group = await server.storage.expendSignUp(
-                            packet.signUp,
+                            packet.sign_up,
                         );
                     }
                     if (group) {
                         const event_return = await event.trigger('usercreate', {
-                            userName: packet.userName,
+                            userName: packet.user_name,
                             cancelled: false,
                         });
 
@@ -44,13 +44,13 @@ export const protocolv0 = {
                             const user_uuid = uuidv4();
                             await server.storage.createAccount({
                                 id: user_uuid,
-                                name: packet.userName,
+                                name: packet.user_name,
                                 password_hash: '',
                                 email: packet.email,
                                 group,
                             }, packet.password);
 
-                            server.sendTo(socket, { type: 'refreshNow' });
+                            server.sendTo(socket, { type: 'refresh_now' });
                         } else {
                             console.log('Invite denied by plugin');
                             server.sendTo(socket, {

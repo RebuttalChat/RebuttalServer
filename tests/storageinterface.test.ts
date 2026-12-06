@@ -142,10 +142,10 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         const user_uuid = uuidv4();
         for (let count = 0; count < 20; count++) {
             await storage.addNewMessage({
-                roomid: room_uuid,
+                room_id: room_uuid,
                 text: ' Message ' + count,
-                userid: user_uuid,
-                username: 'userName',
+                user_id: user_uuid,
+                user_name: 'userName',
                 tags: [],
                 url: null,
                 type: null,
@@ -161,7 +161,7 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         let messages = await storage.getTextForRoom(room_uuid, segment);
         expect(messages).toHaveLength(5);
         for (const message of messages) {
-            expect(message.userid).toBe(user_uuid);
+            expect(message.user_id).toBe(user_uuid);
             expect(message.text).toContain(' Message ');
             expect(message.url).toBeFalsy();
             expect(message.type).toBeFalsy();

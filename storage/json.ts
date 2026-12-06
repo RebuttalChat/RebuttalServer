@@ -156,10 +156,10 @@ export async function jsonstorage(file_name: string | null) {
         },
 
         addNewMessage: async function (message) {
-            if (!(message.roomid in storage.messages)) {
-                storage.messages[message.roomid] = [];
+            if (!(message.room_id in storage.messages)) {
+                storage.messages[message.room_id] = [];
             }
-            storage.messages[message.roomid].push(message);
+            storage.messages[message.room_id].push(message);
             await save();
         },
 
@@ -174,7 +174,7 @@ export async function jsonstorage(file_name: string | null) {
             if (contents.idx === null) {
                 throw new Error("Invalid idx in messageUpdate");
             }
-            storage.messages[contents.roomid][contents.idx] = contents;
+            storage.messages[contents.room_id][contents.idx] = contents;
             await save();
         },
 

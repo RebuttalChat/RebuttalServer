@@ -26,7 +26,7 @@ function build_examine_window(
 
     /* We're using only one windowid,that way when we send the window with new contents the client knows to update it in place */
     return {
-        windowid: examine_window_id,
+        window_id: examine_window_id,
         title,
         width: 480,
         body: {
@@ -55,7 +55,7 @@ function build_examine_window(
                 id: 'btn_examine_close',
                 label: 'Close',
                 style: 'default',
-                closeWindow: true,
+                close_window: true,
             },
         ],
     };
@@ -69,27 +69,27 @@ export const examine_test_plugin: pluginInterface = {
         event.listen('serverprep', priority.NORMAL, (_ev) => {
             server.contextmenu.user.push({
                 label: 'Examine User',
-                permissionRequired: 'examineTarget',
+                permission_required: 'examineTarget',
                 option: 'examine_target',
             });
             server.contextmenu.room.push({
                 label: 'Examine Room',
-                permissionRequired: 'examineTarget',
+                permission_required: 'examineTarget',
                 option: 'examine_target',
             });
-            server.contextmenu.textroom.push({
+            server.contextmenu.text_room.push({
                 label: 'Examine Text Room',
-                permissionRequired: 'examineTarget',
+                permission_required: 'examineTarget',
                 option: 'examine_target',
             });
-            server.contextmenu.voiceroom.push({
+            server.contextmenu.voice_room.push({
                 label: 'Examine Voice Room',
-                permissionRequired: 'examineTarget',
+                permission_required: 'examineTarget',
                 option: 'examine_target',
             });
             server.contextmenu.message.push({
                 label: 'Examine Message',
-                permissionRequired: 'examineTarget',
+                permission_required: 'examineTarget',
                 option: 'examine_target',
             });
         });
@@ -197,10 +197,10 @@ export const examine_test_plugin: pluginInterface = {
 
                     const fields = msg
                         ? [
-                            { label: 'Room UUID', value: msg.roomid },
+                            { label: 'Room UUID', value: msg.room_id },
                             { label: 'Message Index', value: String(msg.idx ?? 'null') },
-                            { label: 'Author UUID', value: String(msg.userid) },
-                            { label: 'Author Name', value: msg.username || '(none)' },
+                            { label: 'Author UUID', value: String(msg.user_id) },
+                            { label: 'Author Name', value: msg.user_name || '(none)' },
                             { label: 'Type', value: msg.type ?? 'chat' },
                             { label: 'Text', value: msg.text },
                             { label: 'Image', value: msg.img ?? '(none)' },

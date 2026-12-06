@@ -161,7 +161,7 @@ function build_webhook_window(
     }
     /* Put it all together */
     return {
-        windowid: `${webhook_window_prefix}${room.id}`,
+        window_id: `${webhook_window_prefix}${room.id}`,
         title: `Manage Webhooks — #${room.name}`,
         width: 500,
         body: {
@@ -174,25 +174,25 @@ function build_webhook_window(
                 id: `webhook:${room.id}:regenerate`,
                 label: 'Regenerate Secret',
                 style: 'default',
-                closeWindow: false,
+                close_window: false,
             },
             {
                 id: `webhook:${room.id}:revoke`,
                 label: 'Disable',
                 style: 'destructive',
-                closeWindow: false,
+                close_window: false,
             },
             {
                 id: `webhook:${room.id}:test_ping`,
                 label: 'Test Ping',
                 style: 'default',
-                closeWindow: false,
+                close_window: false,
             },
             {
                 id: `webhook:${room.id}:close`,
                 label: 'Close',
                 style: 'suggested',
-                closeWindow: true,
+                close_window: true,
             },
         ],
 
@@ -293,14 +293,14 @@ async function post_webhook_message(
     await server.storage.addNewMessage({
         type: 'webhook',
         img: opts.img ?? null,
-        username: opts.username,
+        user_name: opts.username,
         text: opts.text,
         url: opts.url ?? null,
-        roomid: room_id,
+        room_id: room_id,
         idx: null,
         height: null,
         width: null,
-        userid: null,
+        user_id: null,
         tags: [],
     });
     await server.sendUpdatesMessages(room_id);
@@ -318,9 +318,9 @@ export const webhookplugin: WebhookPlugin = {
         this.server = server;
         /* Listen for serverprep - before start */
         event.listen('serverprep', priority.NORMAL, (_event) => {
-            server.contextmenu.textroom.push({
+            server.contextmenu.text_room.push({
                 label: 'Manage Webhooks',
-                permissionRequired: 'manageWebhooks',
+                permission_required: 'manageWebhooks',
                 option: 'managewebhooks',
             });
         });
@@ -343,7 +343,7 @@ export const webhookplugin: WebhookPlugin = {
                 const secret = await ensure_room_secret(server, room.id);
                 /* From a context menu item to a window */
                 server.sendTo(ref, {
-                    type: 'presentcustomwindow',
+                    type: 'present_custom_window',
                     window: build_webhook_window(server, room, secret),
                 });
             })();
@@ -379,7 +379,7 @@ export const webhookplugin: WebhookPlugin = {
                         const next_secret = generate_secret();
                         await server.storage.setPluginData(plugin_name, room.id, next_secret);
                         server.sendTo(ref, {
-                            type: 'presentcustomwindow',
+                            type: 'present_custom_window',
                             window: build_webhook_window(
                                 server,
                                 room,
@@ -392,7 +392,7 @@ export const webhookplugin: WebhookPlugin = {
                     case 'revoke': {
                         await server.storage.deletePluginData(plugin_name, room.id);
                         server.sendTo(ref, {
-                            type: 'presentcustomwindow',
+                            type: 'present_custom_window',
                             window: build_webhook_window(
                                 server,
                                 room,
@@ -416,7 +416,7 @@ export const webhookplugin: WebhookPlugin = {
                             text: 'Webhook test ping received.',
                         });
                         server.sendTo(ref, {
-                            type: 'presentcustomwindow',
+                            type: 'present_custom_window',
                             window: build_webhook_window(
                                 server,
                                 room,

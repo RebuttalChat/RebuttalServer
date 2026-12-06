@@ -12,8 +12,9 @@ import {
     type v1_shared_user,
     type UserUUID,
     type RoomUUID,
-    type v1_shared_custom_window
+    type v1_shared_custom_window,
 } from './protocol/iface/v1/shared.iface.ts';
+import { type ConnUUID } from './protocol/iface/v0/shared.iface.ts';
 import { type any_stc_packet } from './protocol/iface/all.iface.ts';
 
 export interface config {
@@ -33,15 +34,15 @@ export interface config {
 
 export interface contextMenu {
     label: string;
-    permissionRequired: string;
+    permission_required: string;
     option: string;
 }
 
 export interface contextMenus {
     user: contextMenu[];
     room: contextMenu[];
-    textroom: contextMenu[];
-    voiceroom: contextMenu[];
+    text_room: contextMenu[];
+    voice_room: contextMenu[];
     message: contextMenu[];
 }
 
@@ -54,6 +55,7 @@ export type rebuttalSocket = WebSocket & {
     name: string;
     talking: boolean;
     suppress: boolean;
+    conn_uuid: ConnUUID;
 };
 
 export interface rebuttal {

@@ -212,11 +212,11 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
 
         addNewMessage: async function (message) {
             is_message(message);
-            if (!message.roomid) {
+            if (!message.room_id) {
                 throw new Error("Invalid new message without roomid");
             }
 
-            const roomid = message.roomid;
+            const roomid = message.room_id;
             const idx: number | null = await inner.getLastMessageIdx(roomid);
             if (idx == null) {
                 message.idx = 0;
@@ -243,8 +243,8 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
             const prev = await this.getMessage(roomid, messageid);
             await this.updateMessage({
                 text: '*Message Removed*',
-                userid: prev ? prev.userid : null,
-                roomid: roomid,
+                user_id: prev ? prev.user_id : null,
+                room_id: roomid,
                 idx: messageid,
                 img: null,
                 url: null,
@@ -252,7 +252,7 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
                 width: null,
                 tags: [],
                 type: prev ? prev.type : null,
-                username: prev ? prev.username : '',
+                user_name: prev ? prev.user_name : '',
             });
         },
 

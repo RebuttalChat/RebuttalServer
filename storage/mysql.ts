@@ -64,17 +64,17 @@ function user_to_sqluser(in_user: AccountStorage) {
 function sqlmessage_to_message(in_msg: sql_message) {
     const tags: unknown = JSON.parse(in_msg.tags ? in_msg.tags : "[]");
     const message: v1_shared_message_real = {
-        roomid: in_msg.roomid,
+        room_id: in_msg.roomid,
         idx: in_msg.idx,
         text: in_msg.text ? in_msg.text : "",
         img: in_msg.img,
         url: in_msg.url,
         height: null,
         width: null,
-        userid: in_msg.userid,
+        user_id: in_msg.userid,
         tags: tags as string[],
         type: in_msg.type,
-        username: in_msg.username ? in_msg.username : ""
+        user_name: in_msg.username ? in_msg.username : ""
     }
     return message;
 }
@@ -106,11 +106,11 @@ function message_to_sqlmessage(in_msg: v1_shared_message_real) {
     }
     const message: sql_message = {
         idx: in_msg.idx,
-        roomid: in_msg.roomid,
+        roomid: in_msg.room_id,
         text: in_msg.text,
         url: in_msg.url,
-        userid: in_msg.userid,
-        username: in_msg.username,
+        userid: in_msg.user_id,
+        username: in_msg.user_name,
         type: in_msg.type,
         tags,
         img: in_msg.img,
