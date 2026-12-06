@@ -1,5 +1,5 @@
 import express from 'express';
-import { WebSocket, WebSocketServer } from 'ws';
+import { WebSocketServer } from 'ws';
 import https from 'https';
 import http from 'http';
 import fs from 'fs';
@@ -18,102 +18,17 @@ import {
     type PermissionsStorage,
     type AccountStorage,
 } from './storage/types.ts';
-import { type StorageInterface } from './storage/interface.ts';
 import { env } from 'process';
 import { v4 as uuidv4 } from 'uuid';
-import { type v1_shared_room, type v1_shared_user, type UserUUID, type RoomUUID, type v1_shared_custom_window } from './protocols/iface/v1/shared.iface.ts';
-import { type any_stc_packet } from './protocols/iface/all.iface.ts';
-import { checker } from './protocols/checker.ts';
-
-export interface config {
-    storage: string;
-    plugins: string[];
-    certpath?: string;
-    keypath?: string;
-    port?: number;
-    servername?: string;
-    serverimg?: string;
-    gravatarfallback?: string;
-    infinitesignup?: string;
-    externaldomain?: string | null;
-    externalport?: number | null;
-    test_mode?: boolean;
-}
-
-export interface contextMenu {
-    label: string;
-    permissionRequired: string;
-    option: string;
-}
-
-export interface contextMenus {
-    user: contextMenu[];
-    room: contextMenu[];
-    textroom: contextMenu[];
-    voiceroom: contextMenu[];
-    message: contextMenu[];
-}
-
-export type rebuttalSocket = WebSocket & {
-    protocol_version: string;
-    id: UserUUID | null;
-    currentRoom: RoomUUID | null;
-    livestate: boolean;
-    livelabel: string;
-    name: string;
-    talking: boolean;
-    suppress: boolean;
-};
-
-export interface rebuttal {
-    config: config;
-    storage: StorageInterface;
-    server: https.Server | http.Server;
-    app: typeof express.application;
-    protocols: string[];
-    connections: rebuttalSocket[];
-    port: number;
-    contextmenu: contextMenus;
-    chatdevStates: Map<UserUUID, { video: boolean; audio: boolean }>;
-
-    listen(post: number, hostname: string, fn: () => void): void;
-    close(fn: () => void): void;
-
-    sendTo(ws: rebuttalSocket, msg: any_stc_packet): void;
-    sendToID(id: UserUUID, msg: any_stc_packet): void;
-    sendToAll(wsList: rebuttalSocket[], msg: any_stc_packet, me?: rebuttalSocket | null): void;
-    sendToAllV1(msg: any_stc_packet, me?: rebuttalSocket | null): void;
-    sendToRoom(id: RoomUUID, msg: any_stc_packet): void;
-    sendUpdateUsers(): Promise<void>;
-    sendUpdateRooms(): Promise<void>;
-    sendUpdatesMessages(id: RoomUUID): Promise<void>;
-    disconnectId(id: UserUUID): void;
-
-    isUserConnected(id: UserUUID): boolean;
-    isUserSuppressed(id: UserUUID): boolean;
-    setUserSuppressed(id: UserUUID, suppressed: boolean): void;
-    isUserTalking(id: UserUUID): boolean;
-    setUserTalking(id: UserUUID, talking: boolean): void;
-    setRoom(socket: rebuttalSocket, id: RoomUUID | null): Promise<void>;
-    getGroups(): Promise<PermissionsStorage>;
-    getVoiceSocket(id: UserUUID): rebuttalSocket | undefined;
-    presentCustomWindow(socket: rebuttalSocket, window: v1_shared_custom_window): void;
-    closeCustomWindow(ws: rebuttalSocket, windowid: string): void;
-    getExternalUrl(path?: string): string | null;
-}
-
-export type rebuttalInternal = rebuttal & {
-    wss: WebSocketServer;
-    verbose: boolean,
-    startConnection(ws: rebuttalSocket): void;
-    populateNewConfig(): Promise<void>;
-    init(): void;
-
-    updateUsers(): Promise<v1_shared_user[]>;
-    updateRooms(): Promise<v1_shared_room[]>;
-    getUsersInRoom(id: RoomUUID): v1_shared_user[];
-    getUser(acc: AccountStorage): v1_shared_user;
-};
+import { type v1_shared_room, type v1_shared_user, type UserUUID, type RoomUUID, type v1_shared_custom_window } from './protocol/iface/v1/shared.iface.ts';
+import { type any_stc_packet } from './protocol/iface/all.iface.ts';
+import { checker } from './protocol/checker.ts';
+import {
+    type config,
+    type rebuttalInternal,
+    type contextMenu,
+    type rebuttalSocket
+} from './types.ts';
 
 export async function create_rebuttal(config: config) {
     const app = express();

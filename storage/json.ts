@@ -7,7 +7,7 @@ import {
     type PermissionsStorage,
     type pluginData,
 } from './types.ts';
-import { type v1_shared_message_real } from '../protocols/iface/v1/shared.iface.ts';
+import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { type StorageInterface } from './interface.ts';
 
 interface internalStorage {

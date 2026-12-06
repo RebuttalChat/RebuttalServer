@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/require-await */
 import { type pluginInterface } from './interface.ts';
 import { event, priority } from '../events.ts';
-import { type rebuttal, type rebuttalSocket } from '../server.ts';
+import { type rebuttal, type rebuttalSocket } from '../types.ts';
 import {
     type v1_shared_custom_window,
     type v1_shared_ui_node,
-} from '../protocols/iface/v1/shared.iface.ts';
+} from '../protocol/iface/v1/shared.iface.ts';
 
 const examine_window_id = 'examine-inspector-window';
 

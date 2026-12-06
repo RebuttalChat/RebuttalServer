@@ -10,11 +10,11 @@ import {
 import { type StorageInterface } from './interface.ts';
 import { createCheckers } from 'ts-interface-checker';
 import types_iface from './types-ti.ts';
-import { type v1_shared_message_real } from '../protocols/iface/v1/shared.iface.ts';
-import types_v1_shared from '../protocols/iface/v1/shared.iface-ti.ts';
+import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
+import types_v1_shared from '../protocol/iface/v1/shared.iface-ti.ts';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { type config } from '../server.ts';
+import { type config } from '../types.ts';
 const checker = createCheckers(types_iface, types_v1_shared);
 
 function is_message(input: unknown): input is v1_shared_message_real {

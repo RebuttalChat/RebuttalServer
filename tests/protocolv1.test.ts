@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
-import { rebuttal, create_rebuttal } from '../server.ts';
+import { type rebuttal } from '../types.ts';
+import { create_rebuttal } from '../server.ts';
 import requestws from 'superwstest';
 import iconv_lite from 'iconv-lite';
 import fs from 'fs';
 import assert from 'assert';
-import { type v1_shared_message_real, type v1_shared_room, type v1_shared_user } from '../protocols/iface/v1/shared.iface.ts';
+import { type v1_shared_message_real, type v1_shared_room, type v1_shared_user } from '../protocol/iface/v1/shared.iface.ts';
 import { expect } from '@jest/globals';
 import { v4 as uuidv4 } from 'uuid';
 import { AccountStorage } from '../storage/types.ts';

@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
-import { rebuttal, create_rebuttal } from '../server.ts';
+import { type rebuttal } from '../types.ts';
+import { create_rebuttal } from '../server.ts';
 import requestws from 'superwstest';
 import iconv_lite from 'iconv-lite';
 iconv_lite.encodingExists('foo');

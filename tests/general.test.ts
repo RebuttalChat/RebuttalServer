@@ -1,4 +1,5 @@
-import { create_rebuttal, rebuttal, rebuttalInternal } from '../server.ts';
+import { type rebuttal, type rebuttalInternal } from '../types.ts';
+import { create_rebuttal } from '../server.ts';
 import request from 'supertest';
 import fs from 'fs';
 import assert from 'assert';

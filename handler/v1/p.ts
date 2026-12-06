@@ -7,14 +7,14 @@ import event from '../../events.ts';
 import {
     type rebuttal,
     type rebuttalSocket,
-} from '../../server.ts';
+} from '../../types.ts';
 import {
     type AccountStorage,
 } from '../../storage/types.ts';
-import { type v1_cts_packet } from '../../protocols/iface/v1/client_to_server.iface.ts';
+import { type v1_cts_packet } from '../../protocol/iface/v1/client_to_server.iface.ts';
 import { v4 as uuidv4 } from 'uuid';
-import { type v1_shared_message_real } from '../../protocols/iface/v1/shared.iface.ts';
-import { checker } from '../../protocols/checker.ts';
+import { type v1_shared_message_real } from '../../protocol/iface/v1/shared.iface.ts';
+import { checker } from '../../protocol/checker.ts';
 
 export const protocolv1 = {
     uploadDir: './uploads',

@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/require-await */
 import mysql, { type RowDataPacket } from 'mysql2/promise';
 import { type pluginData, type AccountStorage, type RoomStorage } from './types.ts';
-import { type v1_shared_message_real } from '../protocols/iface/v1/shared.iface.ts';
+import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { type StorageInterface } from './interface.ts';
 
 type sql_message = {

@@ -7,7 +7,7 @@
     be used to alter an event or cancel. Intended for logging or debugging
 */
 
-import { type rebuttalSocket } from "./server.ts";
+import { type rebuttalSocket } from "./types.ts";
 
 export interface Event {
     [key: string]: unknown;

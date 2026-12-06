@@ -3,12 +3,12 @@ import express, { type Request } from 'express';
 import crypto from 'crypto';
 import { type pluginInterface } from './interface.ts';
 import { event, priority } from '../events.ts';
-import { type rebuttal } from '../server.ts';
+import { type rebuttal } from '../types.ts';
 import { type RoomStorage } from '../storage/types.ts';
 import {
     type v1_shared_custom_window,
     type v1_shared_ui_node,
-} from '../protocols/iface/v1/shared.iface.ts';
+} from '../protocol/iface/v1/shared.iface.ts';
 
 const plugin_name = "webhook";
 const webhook_window_prefix = 'manage-webhooks:';

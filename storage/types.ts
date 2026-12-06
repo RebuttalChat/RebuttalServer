@@ -1,4 +1,4 @@
-import { type UserUUID, type RoomUUID } from "../protocols/iface/v1/shared.iface.ts";
+import { type UserUUID, type RoomUUID } from "../protocol/iface/v1/shared.iface.ts";
 
 export interface AccountStorage {
     id: UserUUID;

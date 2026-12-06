@@ -6,7 +6,7 @@
     "type": "module",
     "scripts": {
         "build-webapp": "if [ ! -d \"webapp\" ]; then git clone --recurse-submodules git@github.com:RebuttalChat/RebuttalWebapp.git webapp ; fi ; cd webapp ;  git pull ; yarn ; yarn run build ; cd -",
-        "build-protocol-iface": "find protocols/iface -name '*-ti.ts' -delete && yarn ts-interface-builder 'protocols/iface/**/*.iface.ts'",
+        "build-protocol-iface": "find protocol/iface -name '*-ti.ts' -delete && yarn ts-interface-builder 'protocol/iface/**/*.iface.ts'",
         "build-storage-iface": "rm storage/*-ti.ts; yarn ts-interface-builder storage/types.ts",
         "run": "yarn run build-protocol-iface && yarn run build-storage-iface && node index.ts",
         "test": "jest --forceExit --detectOpenHandles"

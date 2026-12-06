@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/require-await */
 import { type pluginInterface } from './interface.ts';
 import { event, priority } from '../events.ts';
-import { type rebuttal } from '../server.ts';
-import { type v1_shared_custom_window } from '../protocols/iface/v1/shared.iface.ts';
+import { type rebuttal } from '../types.ts';
+import { type v1_shared_custom_window } from '../protocol/iface/v1/shared.iface.ts';
 
 const window_id_const = 'test-activity-window';
 

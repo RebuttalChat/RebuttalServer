@@ -18,7 +18,7 @@ COPY --from=webapp /app/webapp/dist ./webapp/dist
 COPY index.ts server.ts events.ts package.json ./
 COPY plugin/ ./plugin
 COPY storage/ ./storage
-COPY protocols/ ./protocols
+COPY protocol/ ./protocol
 COPY handler/ ./handler
 EXPOSE 9000
 CMD ["yarn", "run", "run"]

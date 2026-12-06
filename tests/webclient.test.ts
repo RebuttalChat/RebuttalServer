@@ -2,7 +2,8 @@
  * Actual checks on client should be done in its own repo. This just needs to check the plugin layer works fine
  */
 
-import { create_rebuttal, type rebuttal } from '../server.ts';
+import { create_rebuttal } from '../server.ts';
+import { type rebuttal } from '../types.ts';
 import request from 'supertest';
 import assert from 'node:assert';
 

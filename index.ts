@@ -1,5 +1,6 @@
 'use strict';
-import { type config, create_rebuttal } from './server.ts';
+import { type config } from './types.ts';
+import { create_rebuttal } from './server.ts';
 import fs from 'fs';
 import { env } from 'process';
 

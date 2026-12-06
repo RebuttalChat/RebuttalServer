@@ -1,9 +1,9 @@
 import { protocolv1 } from '../v1/p.ts';
 import event from '../../events.ts';
-import { type rebuttalSocket, type rebuttal } from '../../server.ts';
-import { type v0_cts_packet } from '../../protocols/iface/v0/client_to_server.iface.ts';
+import { type rebuttalSocket, type rebuttal } from '../../types.ts';
+import { type v0_cts_packet } from '../../protocol/iface/v0/client_to_server.iface.ts';
 import { v4 as uuidv4 } from 'uuid';
-import { checker } from '../../protocols/checker.ts';
+import { checker } from '../../protocol/checker.ts';
 
 
 export const protocolv0 = {
