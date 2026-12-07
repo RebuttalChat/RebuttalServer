@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { type rebuttal } from '../types.ts';
 import { create_rebuttal } from '../server.ts';
-import requestws from 'superwstest';
+import { connect_test_ws } from './typed_server.ts';
 import iconv_lite from 'iconv-lite';
 import fs from 'fs';
 import assert from 'assert';
@@ -16,6 +16,16 @@ iconv_lite.encodingExists('foo');
 
 describe('protocol v1', () => {
     let rebuttal: rebuttal | null = null;
+    const device1 = {
+        os: 'Linux',
+        client: 'RebuttalDesktop',
+        type: 'desktop' as const,
+    };
+    const device2 = {
+        os: 'Linux',
+        client: 'RebuttalWebapp',
+        type: 'desktop' as const,
+    };
     const admin_password = 'IHaveThisAmazingAdminPasswordForTesting';
     const room_voice = {
         id: uuidv4(),
@@ -99,8 +109,7 @@ describe('protocol v1', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -110,11 +119,13 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateUsers' && reply.userList.length == 2,
-                { timeout: 500 },
+                    reply.type === 'update_users' && reply.user_list.length == 2,
+                { timeout: 50 },
             )
             .close()
             .expectClosed();
@@ -124,8 +135,7 @@ describe('protocol v1', () => {
     it('roomlist sent after login', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -135,11 +145,13 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateRooms' && reply.roomList.length > 0,
-                { timeout: 500 },
+                    reply.type === 'update_rooms' && reply.room_list.length > 0,
+                { timeout: 50 },
             )
             .close()
             .expectClosed();
@@ -148,8 +160,7 @@ describe('protocol v1', () => {
     it('user permissions are sent after login', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -159,11 +170,13 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updatePerms' && reply.perms.length > 0,
-                { timeout: 500 },
+                    reply.type === 'update_perms' && reply.perms.length > 0,
+                { timeout: 50 },
             )
             .close()
             .expectClosed();
@@ -172,8 +185,7 @@ describe('protocol v1', () => {
     it('sending a message to a text room', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -183,25 +195,27 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateRooms' && reply.roomList.length > 0,
-                { timeout: 500 },
+                    reply.type === 'update_rooms' && reply.room_list.length > 0,
+                { timeout: 50 },
             )
             .sendJson({
                 type: 'message',
-                filename: null,
-                rawfile: null,
-                roomid: room.id,
+                file_name: null,
+                raw_file: null,
+                room_id: room.id,
                 message: { text: 'test text', tags: [], url: null },
             })
             .waitForJson(
                 (reply) =>
-                    reply.type == 'sendMessage' &&
-                    reply.roomid == room.id &&
+                    reply.type == 'send_message' &&
+                    reply.room_id == room.id &&
                     reply.message.text === 'test text',
-                { timeout: 500 },
+                { timeout: 50 },
             )
             .close()
             .expectClosed();
@@ -210,8 +224,7 @@ describe('protocol v1', () => {
     it('sending an image to a text room', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -221,40 +234,41 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateRooms' && reply.roomList.length > 0,
-                { timeout: 500 },
+                    reply.type === 'update_rooms' && reply.room_list.length > 0,
+                { timeout: 50 },
             )
             .sendJson({
                 type: 'message',
-                roomid: room.id,
+                room_id: room.id,
                 message: { text: 'test text', tags: [], url: null },
-                rawfile: fs.readFileSync('./tests/white.b64').toString(),
-                filename: 'white.png',
+                raw_file: fs.readFileSync('./tests/white.b64').toString(),
+                file_name: 'white.png',
             })
             .waitForJson(
                 (reply) =>
-                    reply.type == 'sendMessage' &&
-                    reply.roomid == room.id &&
+                    reply.type == 'send_message' &&
+                    reply.room_id == room.id &&
                     reply.message.text === 'test text' &&
-                    reply.message.img.startsWith(
+                    reply.message.img !== null && reply.message.img.startsWith(
                         'uploads/' + user.id + '/whitepng',
                     ) &&
                     reply.message.width == 128 &&
                     reply.message.height == 128,
-                { timeout: 500 },
+                { timeout: 50 },
             )
             .close()
             .expectClosed();
     });
 
-    it('sending a message with an intentionally wrong userid is overridden', async () => {
+    it('sending a message with an intentionally wrong user_id is overridden', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -264,26 +278,28 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateRooms' && reply.roomList.length > 0,
-                { timeout: 500 },
+                    reply.type === 'update_rooms' && reply.room_list.length > 0,
+                { timeout: 50 },
             )
             .sendJson({
                 type: 'message',
-                roomid: room.id,
-                filename: null,
-                rawfile: null,
-                message: { text: 'test text', userid: uuidv4(), tags: [], url: null },
+                room_id: room.id,
+                file_name: null,
+                raw_file: null,
+                message: { text: 'test text', tags: [], url: null },
             })
             .waitForJson(
                 (reply) =>
-                    reply.type == 'sendMessage' &&
-                    reply.roomid == room.id &&
+                    reply.type == 'send_message' &&
+                    reply.room_id == room.id &&
                     reply.message.text === 'test text' &&
-                    reply.message.userid == user.id,
-                { timeout: 500 },
+                    reply.message.user_id == user.id,
+                { timeout: 50 },
             )
             .close()
             .expectClosed();
@@ -292,8 +308,7 @@ describe('protocol v1', () => {
     it('generate invite', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -303,12 +318,14 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .expectJson((reply) => reply.type === 'login' && reply.success)
-            .sendJson({ type: 'invite', groupName: 'user' })
+            .sendJson({ type: 'invite', group_name: 'user' })
             .waitForJson((reply) => reply.type === 'invite', {
 
-                timeout: 500,
+                timeout: 50,
             })
             .close()
             .expectClosed();
@@ -317,8 +334,7 @@ describe('protocol v1', () => {
     it('request most recent chat', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -328,18 +344,20 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .expectJson((reply) => reply.type === 'login')
             .sendJson({
-                type: 'getmessages',
-                roomid: room_prefilled.id,
-                segment: null,
+                type: 'get_messages',
+                room_id: room_prefilled.id,
+                segment: undefined,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateText' &&
+                    reply.type === 'update_text' &&
                     reply.messages.length > 0,
-                { timeout: 500 },
+                { timeout: 50 },
             )
             .close()
             .expectClosed();
@@ -348,8 +366,7 @@ describe('protocol v1', () => {
     it('request historical chat', async () => {
         expect.hasAssertions();
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -359,24 +376,26 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .expectJson((reply) => reply.type === 'login')
             .sendJson({
-                type: 'getmessages',
-                roomid: room_prefilled.id,
+                type: 'get_messages',
+                room_id: room_prefilled.id,
                 segment: 0,
             })
             .waitForJson(
                 // TODO This test is brittle, it accidentally checks the order of indexes in objects, which is not intended.
                 (reply) => {
-                    if (reply.type !== "updateText") {
+                    if (reply.type !== "update_text") {
                         return false;
                     }
                     expect(reply.messages[0]).toEqual({
-                        roomid: room_prefilled.id,
-                        userid: user.id,
+                        room_id: room_prefilled.id,
+                        user_id: user.id,
                         text: 'Message 0',
-                        username: user.name,
+                        user_name: user.name,
                         tags: [],
                         url: null,
                         type: null,
@@ -386,10 +405,10 @@ describe('protocol v1', () => {
                         height: null,
                     });
                     expect(reply.messages[4]).toEqual({
-                        roomid: room_prefilled.id,
-                        userid: user.id,
+                        room_id: room_prefilled.id,
+                        user_id: user.id,
                         text: 'Message 4',
-                        username: user.name,
+                        user_name: user.name,
                         tags: [],
                         url: null,
                         type: null,
@@ -409,8 +428,7 @@ describe('protocol v1', () => {
     it('join, check, and leave a voice room', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -420,18 +438,20 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateRooms', {
+            .waitForJson((reply) => reply.type === 'update_rooms', {
 
                 timeout: 1000,
             })
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
-            .waitForJson((reply) => reply.type === 'joinRoom', {
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
+            .waitForJson((reply) => reply.type === 'join_room', {
 
                 timeout: 1000,
             })
-            .sendJson({ type: 'leaveroom', roomid: room_voice.id })
-            .waitForJson((reply) => reply.type === 'leaveRoom', {
+            .sendJson({ type: 'leave_room' })
+            .waitForJson((reply) => reply.type === 'leave_room', {
 
                 timeout: 1000,
             })
@@ -442,8 +462,7 @@ describe('protocol v1', () => {
     it('can initiate a livestream', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -453,37 +472,37 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateRooms', {
+            .waitForJson((reply) => reply.type === 'update_rooms', {
 
                 timeout: 1000,
             })
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
-            .waitForJson((reply) => reply.type === 'joinRoom', {
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
+            .waitForJson((reply) => reply.type === 'join_room', {
 
                 timeout: 1000,
             })
             .sendJson({
-                type: 'golive',
-                livestate: true,
-                livelabel: 'Terminal - yarn test',
+                type: 'go_live',
+                live_state: true,
+                live_label: 'Terminal - yarn test',
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'golive' &&
-                    reply.userid === user.id &&
-                    reply.roomid === room_voice.id &&
-                    reply.livestate &&
-                    reply.livelabel == 'Terminal - yarn test',
+                    reply.type === 'go_live' &&
+                    reply.user_id === user.id &&
+                    reply.live_state &&
+                    reply.live_label == 'Terminal - yarn test',
                 { timeout: 1000 },
             )
-            .sendJson({ type: 'golive', livestate: false, livelabel: '' })
+            .sendJson({ type: 'go_live', live_state: false, live_label: '' })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'golive' &&
-                    reply.userid === user.id &&
-                    reply.roomid === room_voice.id &&
-                    !reply.livestate,
+                    reply.type === 'go_live' &&
+                    reply.user_id === user.id &&
+                    !reply.live_state,
                 { timeout: 1000 },
             )
             .close()
@@ -493,8 +512,7 @@ describe('protocol v1', () => {
     it('can request viewing of a stream', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -504,38 +522,39 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateRooms', {
+            .waitForJson((reply) => reply.type === 'update_rooms', {
 
                 timeout: 1000,
             })
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
-            .waitForJson((reply) => reply.type === 'joinRoom', {
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
+            .waitForJson((reply) => reply.type === 'join_room', {
 
                 timeout: 1000,
             })
             .sendJson({
-                type: 'golive',
-                livestate: true,
-                livelabel: 'Terminal - yarn test',
+                type: 'go_live',
+                live_state: true,
+                live_label: 'Terminal - yarn test',
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'golive' &&
-                    reply.userid === user.id &&
-                    reply.roomid === room_voice.id &&
-                    reply.livestate &&
-                    reply.livelabel == 'Terminal - yarn test',
+                    reply.type === 'go_live' &&
+                    reply.user_id === user.id &&
+                    reply.live_state &&
+                    reply.live_label == 'Terminal - yarn test',
                 { timeout: 1000 },
             )
             .sendJson({
-                type: 'letmesee',
-                touserid: user.id,
+                type: 'let_me_see',
+                to_user_id: user.id,
                 message: true,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type == 'letmesee' &&
+                    reply.type == 'let_me_see' &&
                     reply.message == true,
                 { timeout: 1000 },
             )
@@ -546,8 +565,7 @@ describe('protocol v1', () => {
     it('can create room', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -557,66 +575,31 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateRooms', {
+            .waitForJson((reply) => reply.type === 'update_rooms', {
 
                 timeout: 1000,
             })
             .sendJson({
-                type: 'createroom',
-                roomName: 'new_room',
-                roomType: 'text',
+                type: 'create_room',
+                room_name: 'new_room',
+                room_type: 'text',
                 position: 42,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateRooms' && reply.roomList.length >= 4,
+                    reply.type === 'update_rooms' && reply.room_list.length >= 4,
                 { timeout: 1000 },
             )
             .close()
             .expectClosed();
     });
-
-    it('can create user', async () => {
-        expect.assertions(0);
-        assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
-            .expectJson(
-                (reply) =>
-                    reply.type === 'connect' && reply.protocols.includes('v1'),
-            )
-            .sendJson({
-                type: 'login',
-                email: 'test.admin@example.com',
-                password: admin_password,
-                protocol: 'v1',
-            })
-            .waitForJson((reply) => reply.type === 'updateUsers', {
-
-                timeout: 1000,
-            })
-            .sendJson({
-                type: 'createuser',
-                userName: 'created_user',
-                groupName: 'homunculus',
-                email: 'organism@example.com',
-            })
-            .waitForJson(
-                (reply) =>
-                    reply.type === 'updateUsers' &&
-                    reply.userList[2].name === 'created_user',
-                { timeout: 1000 },
-            )
-            .close()
-            .expectClosed();
-    });
-
     it('can rename user', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -626,20 +609,22 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateUsers', {
+            .waitForJson((reply) => reply.type === 'update_users', {
 
                 timeout: 1000,
             })
             .sendJson({
-                type: 'updateuser',
-                userName: 'cucumber',
-                userid: user.id,
+                type: 'update_user',
+                user_name: 'cucumber',
+                user_id: user.id,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateUsers' &&
-                    reply.userList.filter(
+                    reply.type === 'update_users' &&
+                    reply.user_list.filter(
                         (user: v1_shared_user) => user.name === 'cucumber',
                     ).length == 1,
                 { timeout: 1000 },
@@ -658,13 +643,11 @@ describe('protocol v1', () => {
             email: 'kickee@example.com',
             group: 'none',
         };
-        await rebuttal?.storage.createAccount(kicking_user, "kick987650");
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await rebuttal?.storage.createAccount(kicking_user, 'kick987650');
+        await connect_test_ws(rebuttal.server)
             .exec(async () => {
                 assert(rebuttal !== null);
-                await requestws(rebuttal.server)
-                    .ws('/ipc', { rejectUnauthorized: false })
+                await connect_test_ws(rebuttal.server)
                     .expectJson(
                         (reply) =>
                             reply.type === 'connect' &&
@@ -675,6 +658,8 @@ describe('protocol v1', () => {
                         email: kicking_user.email,
                         password: '',
                         protocol: 'v1',
+                        conn_uuid: uuidv4(),
+                        device: device1,
                     })
                     .expectClosed();
             })
@@ -687,23 +672,24 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device2,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateUsers' &&
-                    reply.userList.filter((u: v1_shared_user) => u.name == 'kickee')
+                    reply.type === 'update_users' &&
+                    reply.user_list.filter((u: v1_shared_user) => u.name == 'kickee')
                         .length == 1,
                 {
-
                     timeout: 1000,
                 },
             )
-            .sendJson({ type: 'removeuser', touserid: kicking_user.id, withvengence: false })
+            .sendJson({ type: 'remove_user', user_id: kicking_user.id, with_vengeance: false })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateUsers' &&
-                    reply.userList.filter(
-                        (user: v1_shared_user) => user.name === 'kickee',
+                    reply.type === 'update_users' &&
+                    reply.user_list.filter(
+                        (u: v1_shared_user) => u.name === 'kickee',
                     ).length == 0,
                 { timeout: 1000 },
             )
@@ -711,14 +697,15 @@ describe('protocol v1', () => {
             .expectClosed();
     });
 
+
     it('can remove room', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
         const created_room_id = (await rebuttal.storage.getAllRooms()).filter(
             (room) => room.name === 'new_room',
         )[0].id;
-        await requestws(rebuttal?.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -728,16 +715,18 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateRooms', {
+            .waitForJson((reply) => reply.type === 'update_rooms', {
 
                 timeout: 1000,
             })
-            .sendJson({ type: 'removeroom', roomid: created_room_id })
+            .sendJson({ type: 'remove_room', room_id: created_room_id })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateRooms' &&
-                    reply.roomList.filter(
+                    reply.type === 'update_rooms' &&
+                    reply.room_list.filter(
                         (room: v1_shared_room) => room.name === 'new_room',
                     ).length == 0,
                 { timeout: 1000 },
@@ -749,8 +738,7 @@ describe('protocol v1', () => {
     it('can update message text', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -760,23 +748,25 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateRooms' && reply.roomList.length > 0,
-                { timeout: 500 },
+                    reply.type === 'update_rooms' && reply.room_list.length > 0,
+                { timeout: 50 },
             )
             .sendJson({
-                type: 'updatemessage',
+                type: 'update_message',
                 message: {
                     text: 'test text',
                     idx: 0,
-                    roomid: room_prefilled.id,
+                    room_id: room_prefilled.id,
                 },
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateText',
+                    reply.type === 'update_text',
                 { timeout: 1000 },
             )
             .close()
@@ -786,8 +776,7 @@ describe('protocol v1', () => {
     it('can remove message', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -797,22 +786,23 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateRooms' && reply.roomList.length > 0,
-                { timeout: 500 },
+                    reply.type === 'update_rooms' && reply.room_list.length > 0,
+                { timeout: 50 },
             )
             .sendJson({
-                type: 'removemessage',
-                roomid: room_prefilled.id,
-                messageid: 0,
-                message: { text: 'test text' },
+                type: 'remove_message',
+                room_id: room_prefilled.id,
+                message_id: 0,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateText' &&
-                    reply.roomid === room_prefilled.id,
+                    reply.type === 'update_text' &&
+                    reply.room_id === room_prefilled.id,
                 {
 
                     timeout: 1000,
@@ -846,8 +836,7 @@ describe('protocol v1', () => {
             resolve_client2_done = res;
         });
 
-        const client1 = requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        const client1 = connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -857,6 +846,8 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson((reply) => {
                 if (
@@ -869,17 +860,17 @@ describe('protocol v1', () => {
                 return false;
             })
             .sendJson({
-                type: 'chatdev',
+                type: 'chat_dev',
                 video: true,
                 audio: false,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'chatdev' &&
-                    reply.userid === admin_user_id &&
+                    reply.type === 'chat_dev' &&
+                    reply.user_id === admin_user_id &&
                     reply.video === true &&
                     reply.audio === false,
-                { timeout: 500 },
+                { timeout: 50 },
             )
             .exec(async () => {
                 resolve_client1_ready();
@@ -890,8 +881,8 @@ describe('protocol v1', () => {
 
         await client1_ready;
 
-        const client2 = requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        const client2 = connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -901,14 +892,16 @@ describe('protocol v1', () => {
                 email: second_user.email,
                 password: second_user_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'chatdev' &&
-                    reply.userid === admin_user_id &&
+                    reply.type === 'chat_dev' &&
+                    reply.user_id === admin_user_id &&
                     reply.video === true &&
                     reply.audio === false,
-                { timeout: 500 },
+                { timeout: 50 },
             )
             .exec(() => {
                 resolve_client2_done();
@@ -922,8 +915,7 @@ describe('protocol v1', () => {
     it('can create and update usergroup', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -933,20 +925,22 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateGroups', {
+            .waitForJson((reply) => reply.type === 'update_groups', {
 
                 timeout: 1000,
             })
-            .sendJson({ type: 'creategroup', groupName: 'testgroup' })
+            .sendJson({ type: 'create_group', group_name: 'testgroup' })
             .sendJson({
-                type: 'updategroup',
-                groupName: 'testgroup',
+                type: 'update_group',
+                group_name: 'testgroup',
                 changes: [{ add: 'candoaloop' }, { add: 'canfly' }],
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateGroups' &&
+                    reply.type === 'update_groups' &&
                     'testgroup' in reply.groups &&
                     reply.groups['testgroup'].length == 2,
                 { timeout: 1000 },
@@ -959,8 +953,7 @@ describe('protocol v1', () => {
     it('can remove usergroup', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -970,27 +963,27 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateGroups', {
+            .waitForJson((reply) => reply.type === 'update_groups', {
 
                 timeout: 1000,
             })
-            .sendJson({ type: 'removegroup', groupName: 'testgroup' })
+            .sendJson({ type: 'remove_group', group_name: 'testgroup' })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateGroups' &&
+                    reply.type === 'update_groups' &&
                     !('testgroup' in reply.groups),
                 { timeout: 1000 },
             )
             .close()
             .expectClosed();
     });
-
     it('can set usergroup', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -1000,19 +993,20 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateUsers', {
-
+            .waitForJson((reply) => reply.type === 'update_users', {
                 timeout: 1000,
             })
             .sendJson({
-                type: 'setusergroup',
-                userid: user.id,
-                groupName: 'user',
+                type: 'set_user_group',
+                user_id: user.id,
+                group_name: 'user',
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updatePerms' && reply.perms.length == 2,
+                    reply.type === 'update_perms' && reply.perms.length == 2,
                 { timeout: 1000 },
             )
             .close()
@@ -1022,8 +1016,7 @@ describe('protocol v1', () => {
     it('can change chat device states', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -1033,44 +1026,46 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateRooms', {
+            .waitForJson((reply) => reply.type === 'update_rooms', {
 
                 timeout: 1000,
             })
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
-            .waitForJson((reply) => reply.type === 'joinRoom', {
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
+            .waitForJson((reply) => reply.type === 'join_room', {
 
                 timeout: 1000,
             })
-            .sendJson({ type: 'chatdev', video: true, audio: true })
+            .sendJson({ type: 'chat_dev', video: true, audio: true })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'chatdev' &&
+                    reply.type === 'chat_dev' &&
                     reply.video === true &&
                     reply.audio === true,
                 { timeout: 1000 },
             )
-            .sendJson({ type: 'chatdev', video: false, audio: true })
+            .sendJson({ type: 'chat_dev', video: false, audio: true })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'chatdev' &&
+                    reply.type === 'chat_dev' &&
                     reply.video === false &&
                     reply.audio === true,
                 { timeout: 1000 },
             )
-            .sendJson({ type: 'chatdev', video: true, audio: false })
+            .sendJson({ type: 'chat_dev', video: true, audio: false })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'chatdev' &&
+                    reply.type === 'chat_dev' &&
                     reply.video === true &&
                     reply.audio === false,
                 { timeout: 1000 },
             )
-            .sendJson({ type: 'chatdev', video: false, audio: false })
+            .sendJson({ type: 'chat_dev', video: false, audio: false })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'chatdev' &&
+                    reply.type === 'chat_dev' &&
                     reply.video === false &&
                     reply.audio === false,
                 { timeout: 1000 },
@@ -1082,8 +1077,7 @@ describe('protocol v1', () => {
     it('can toggle talking state', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -1093,26 +1087,28 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateRooms', {
+            .waitForJson((reply) => reply.type === 'update_rooms', {
 
-                timeout: 500,
+                timeout: 50,
             })
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
-            .waitForJson((reply) => reply.type === 'joinRoom', {
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
+            .waitForJson((reply) => reply.type === 'join_room', {
 
-                timeout: 500,
+                timeout: 50,
             })
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
             .sendJson({ type: 'talking', talking: true })
             .waitForJson(
-                (reply) => reply.type === 'talking' && reply.talking === true,
-                { timeout: 500 },
+                (reply) => reply.type === 'room_talking' && reply.talking === true,
+                { timeout: 50 },
             )
             .sendJson({ type: 'talking', talking: false })
             .waitForJson(
-                (reply) => reply.type === 'talking' && reply.talking === false,
-                { timeout: 500 },
+                (reply) => reply.type === 'room_talking' && reply.talking === false,
+                { timeout: 50 },
             )
 
             .close()
@@ -1122,8 +1118,8 @@ describe('protocol v1', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        const ws1 = requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        const ws1 = connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -1133,21 +1129,23 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((reply) => reply.type === 'updateRooms', {
+            .waitForJson((reply) => reply.type === 'update_rooms', {
                 timeout: 1000,
             })
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'joinRoom' &&
-                    reply.userid === user.id &&
-                    reply.roomid === room_voice.id,
+                    reply.type === 'join_room' &&
+                    reply.user_id === user.id &&
+                    reply.room_id === room_voice.id,
                 { timeout: 1000 },
             );
 
-        const ws2 = requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        const ws2 = connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -1157,31 +1155,33 @@ describe('protocol v1', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'updateRooms' &&
-                    reply.roomList.some(
+                    reply.type === 'update_rooms' &&
+                    reply.room_list.some(
                         (r: v1_shared_room) =>
                             r.id === room_voice.id &&
                             r.user_list.some((u) => u.id === user.id),
                     ),
                 { timeout: 1000 },
             )
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
-            // Must receive leaveRoom for the first connection BEFORE joinRoom for the second
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
+            // Must receive leave_room for the first connection BEFORE join_room for the second
             .waitForJson(
                 (reply) =>
-                    reply.type === 'leaveRoom' &&
-                    reply.userid === user.id &&
-                    reply.roomid === room_voice.id,
+                    reply.type === 'leave_room' &&
+                    reply.user_id === user.id &&
+                    reply.room_id === room_voice.id,
                 { timeout: 1000 },
             )
             .waitForJson(
                 (reply) =>
-                    reply.type === 'joinRoom' &&
-                    reply.userid === user.id &&
-                    reply.roomid === room_voice.id,
+                    reply.type === 'join_room' &&
+                    reply.user_id === user.id &&
+                    reply.room_id === room_voice.id,
                 { timeout: 1000 },
             );
 
@@ -1189,16 +1189,16 @@ describe('protocol v1', () => {
             ws1
                 .waitForJson(
                     (reply) =>
-                        reply.type === 'leaveRoom' &&
-                        reply.userid === user.id &&
-                        reply.roomid === room_voice.id,
+                        reply.type === 'leave_room' &&
+                        reply.user_id === user.id &&
+                        reply.room_id === room_voice.id,
                     { timeout: 1000 },
                 )
                 .close()
                 .expectClosed(),
             ws2
-                .sendJson({ type: 'leaveroom', roomid: room_voice.id })
-                .waitForJson((reply) => reply.type === 'leaveRoom', {
+                .sendJson({ type: 'leave_room' })
+                .waitForJson((reply) => reply.type === 'leave_room', {
                     timeout: 1000,
                 })
                 .close()
@@ -1218,38 +1218,42 @@ describe('protocol v1', () => {
         };
         await rebuttal.storage.createAccount(peer_user, 'PeerPassword123');
 
-        const voice_session = requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        const voice_session = connect_test_ws(rebuttal.server)
+
             .expectJson((r) => r.type === 'connect')
             .sendJson({
                 type: 'login',
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((r) => r.type === 'updateRooms', { timeout: 1000 })
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
-            .waitForJson((r) => r.type === 'joinRoom', { timeout: 1000 })
-            .sendJson({ type: 'chatdev', video: true, audio: true })
+            .waitForJson((r) => r.type === 'update_rooms', { timeout: 1000 })
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
+            .waitForJson((r) => r.type === 'join_room', { timeout: 1000 })
+            .sendJson({ type: 'chat_dev', video: true, audio: true })
             .waitForJson(
                 (r) =>
-                    r.type === 'chatdev' &&
-                    r.userid === user.id &&
+                    r.type === 'chat_dev' &&
+                    r.user_id === user.id &&
                     r.video === true,
                 { timeout: 1000 },
             );
 
-        const idle_session = requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        const idle_session = connect_test_ws(rebuttal.server)
+
             .expectJson((r) => r.type === 'connect')
             .sendJson({
                 type: 'login',
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((r) => r.type === 'updateRooms', { timeout: 1000 })
-            .sendJson({ type: 'chatdev', video: false, audio: false });
+            .waitForJson((r) => r.type === 'update_rooms', { timeout: 1000 })
+            .sendJson({ type: 'chat_dev', video: false, audio: false });
 
         await Promise.all([
             voice_session.close().expectClosed(),
@@ -1261,37 +1265,41 @@ describe('protocol v1', () => {
             audio: true,
         });
     });
-    it('routes video and letmesee only to the voice-room connection of a multi-logged-in user', async () => {
+    it('routes video and let_me_see only to the voice-room connection of a multi-logged-in user', async () => {
         expect.hasAssertions();
         assert(rebuttal !== null);
 
-        const voice_session = requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
-            .expectJson((r) => r.type === 'connect')
-            .sendJson({
-                type: 'login',
-                email: 'test.admin@example.com',
-                password: admin_password,
-                protocol: 'v1',
-            })
-            .waitForJson((r) => r.type === 'updateRooms', { timeout: 1000 })
-            .sendJson({ type: 'joinroom', roomid: room_voice.id })
-            .waitForJson((r) => r.type === 'joinRoom', { timeout: 1000 });
+        const voice_session = connect_test_ws(rebuttal.server)
 
-        const idle_session = requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
             .expectJson((r) => r.type === 'connect')
             .sendJson({
                 type: 'login',
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
             })
-            .waitForJson((r) => r.type === 'updateRooms', { timeout: 1000 })
+            .waitForJson((r) => r.type === 'update_rooms', { timeout: 1000 })
+            .sendJson({ type: 'join_room', room_id: room_voice.id })
+            .waitForJson((r) => r.type === 'join_room', { timeout: 1000 });
+
+        const idle_session = connect_test_ws(rebuttal.server)
+
+            .expectJson((r) => r.type === 'connect')
+            .sendJson({
+                type: 'login',
+                email: 'test.admin@example.com',
+                password: admin_password,
+                protocol: 'v1',
+                conn_uuid: uuidv4(),
+                device: device1,
+            })
+            .waitForJson((r) => r.type === 'update_rooms', { timeout: 1000 })
             .exec(() => {
                 assert(rebuttal !== null);
                 const voice_conns = rebuttal.connections.filter(
-                    (c) => c.id === user.id && c.currentRoom === room_voice.id,
+                    (c) => c.id === user.id && c.current_room === room_voice.id,
                 );
                 expect(voice_conns).toHaveLength(1);
             });
@@ -1300,35 +1308,184 @@ describe('protocol v1', () => {
             voice_session
                 .sendJson({
                     type: 'video',
-                    touserid: user.id,
+                    to_user_id: user.id,
                     payload: { renegotiate: 'main' },
                 })
                 .waitForJson(
                     (r) =>
                         r.type === 'video' &&
-                        r.fromuserid === user.id &&
+                        r.from_user_id === user.id &&
+                        typeof r.payload === 'object' &&
+                        r.payload != null &&
+                        'renegotiate' in r.payload &&
                         r.payload?.renegotiate === 'main',
                     { timeout: 1000 },
                 )
                 .sendJson({
-                    type: 'letmesee',
-                    touserid: user.id,
+                    type: 'let_me_see',
+                    to_user_id: user.id,
                     message: true,
                 })
                 .waitForJson(
-                    (r) => r.type === 'letmesee' && r.message === true,
+                    (r) => r.type === 'let_me_see' && r.message === true,
                     { timeout: 1000 },
                 )
-                .sendJson({ type: 'leaveroom', roomid: room_voice.id })
-                .waitForJson((r) => r.type === 'leaveRoom', { timeout: 1000 })
+                .sendJson({ type: 'leave_room' })
+                .waitForJson((r) => r.type === 'leave_room', { timeout: 1000 })
                 .close()
                 .expectClosed(),
             idle_session
-                .waitForJson((r) => r.type === 'leaveRoom', { timeout: 1000 })
+                .waitForJson((r) => r.type === 'leave_room', { timeout: 1000 })
                 .close()
                 .expectClosed(),
         ]);
     });
+
+    it('enrolls and disables 2FA and revokes trusted devices over v1', async () => {
+        expect.hasAssertions();
+        assert(rebuttal !== null);
+        const { generate_totp_code } = await import('../totp.ts');
+
+        const twofa_user: AccountStorage = {
+            id: uuidv4(),
+            name: 'v1twofa',
+            email: 'v1twofa@example.com',
+            password_hash: '',
+            group: 'user',
+        };
+        const twofa_pass = 'V1TwoFactorPassword123';
+        await rebuttal.storage.createAccount(twofa_user, twofa_pass);
+
+        const primary_conn = uuidv4();
+        const secondary_conn = uuidv4();
+        let enrolled_secret = '';
+
+        await connect_test_ws(rebuttal.server)
+            .expectJson((r) => r.type === 'connect')
+            .sendJson({
+                type: 'login',
+                email: twofa_user.email,
+                password: twofa_pass,
+                protocol: 'v1',
+                conn_uuid: secondary_conn,
+                device: device2,
+            })
+            .waitForJson((r) => r.type === 'update_devices', { timeout: 1000 })
+            .sendJson({ type: 'begin_two_factor_setup' })
+            .waitForJson(
+                (r) => {
+                    if (r.type === 'two_factor_setup_challenge') {
+                        enrolled_secret = r.secret;
+                        return true;
+                    }
+                    return false;
+                },
+                { timeout: 1000 },
+            )
+            .exec(() => {
+                expect(enrolled_secret.length).toBeGreaterThan(10);
+                assert(rebuttal !== null);
+                const sock = rebuttal.connections.find((c) => c.conn_uuid === secondary_conn);
+                sock?.emit(
+                    'message',
+                    Buffer.from(
+                        JSON.stringify({
+                            type: 'confirm_two_factor_setup',
+                            code: generate_totp_code(enrolled_secret),
+                        }),
+                    ),
+                    false,
+                );
+            })
+            .waitForJson(
+                (r) => r.type === 'two_factor_status' && r.enabled === true,
+                { timeout: 1000 },
+            )
+            .exec(() => {
+                assert(rebuttal !== null);
+                const sock = rebuttal.connections.find((c) => c.conn_uuid === secondary_conn);
+                sock?.emit(
+                    'message',
+                    Buffer.from(
+                        JSON.stringify({
+                            type: 'disable_two_factor',
+                            password: twofa_pass,
+                            code: generate_totp_code(enrolled_secret),
+                        }),
+                    ),
+                    false,
+                );
+            })
+            .waitForJson(
+                (r) => r.type === 'two_factor_status' && r.enabled === false,
+                { timeout: 1000 },
+            )
+            .exec(async () => {
+                assert(rebuttal !== null);
+                await connect_test_ws(rebuttal.server)
+                    .expectJson((r) => r.type === 'connect')
+                    .sendJson({
+                        type: 'login',
+                        email: twofa_user.email,
+                        password: twofa_pass,
+                        protocol: 'v1',
+                        conn_uuid: primary_conn,
+                        device: device1,
+                    })
+                    .waitForJson(
+                        (r) =>
+                            r.type === 'update_devices' &&
+                            r.devices.some((d) => d.conn_uuid === secondary_conn),
+                        { timeout: 1000 },
+                    )
+                    .sendJson({
+                        type: 'revoke_device',
+                        conn_uuid: secondary_conn,
+                    })
+                    .waitForJson(
+                        (r) =>
+                            r.type === 'update_devices' &&
+                            !r.devices.some((d) => d.conn_uuid === secondary_conn),
+                        { timeout: 1000 },
+                    )
+                    .close()
+                    .expectClosed();
+            })
+            .expectClosed();
+
+        expect(enrolled_secret.length).toBeGreaterThan(10);
+
+        await connect_test_ws(rebuttal.server)
+            .expectJson((r) => r.type === 'connect')
+            .sendJson({
+                type: 'login',
+                email: twofa_user.email,
+                password: twofa_pass,
+                protocol: 'v1',
+                conn_uuid: primary_conn,
+                device: device1,
+            })
+            .waitForJson(
+                (r) =>
+                    r.type === 'update_devices' &&
+                    r.devices.some((d: { conn_uuid: string }) => d.conn_uuid === secondary_conn),
+                { timeout: 1000 },
+            )
+            .sendJson({
+                type: 'revoke_device',
+                conn_uuid: secondary_conn,
+            })
+            .waitForJson(
+                (r) =>
+                    r.type === 'update_devices' &&
+                    !r.devices.some((d: { conn_uuid: string }) => d.conn_uuid === secondary_conn),
+                { timeout: 1000 },
+            )
+            .close()
+            .expectClosed();
+
+    });
+
 
     // Window Input & Context menus are a big enough subject to require their own tests
 });

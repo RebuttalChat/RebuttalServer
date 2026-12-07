@@ -14,6 +14,7 @@ import {
     type UserUUID,
     type RoomUUID,
     type v1_shared_custom_window,
+    type v1_shared_device_metadata,
 } from './protocol/iface/v1/shared.iface.ts';
 import { type any_stc_packet } from './protocol/iface/all.iface.ts';
 
@@ -58,9 +59,9 @@ export type rebuttalSocket = WebSocket & {
     id: UserUUID | null;
     conn_uuid: ConnUUID | null;
     device: v0_shared_device | null;
-    currentRoom: RoomUUID | null;
-    livestate: boolean;
-    livelabel: string;
+    current_room: RoomUUID | null;
+    live_state: boolean;
+    live_label: string;
     name: string;
     talking: boolean;
     suppress: boolean;
@@ -87,10 +88,15 @@ export interface rebuttal {
     sendToAll(wsList: rebuttalSocket[], msg: any_stc_packet, me?: rebuttalSocket | null): void;
     sendToAllV1(msg: any_stc_packet, me?: rebuttalSocket | null): void;
     sendToRoom(id: RoomUUID, msg: any_stc_packet): void;
+    sendToUserInRoom(id: UserUUID, room_id: RoomUUID, msg: any_stc_packet): boolean;
+
     sendUpdateUsers(): Promise<void>;
     sendUpdateRooms(): Promise<void>;
+    sendUpdateDevices(id: UserUUID): Promise<void>;
     sendUpdatesMessages(id: RoomUUID): Promise<void>;
+
     disconnectId(id: UserUUID): void;
+    disconnectConn(conn_uuid: ConnUUID): void;
 
     isUserConnected(id: UserUUID): boolean;
     isUserSuppressed(id: UserUUID): boolean;
@@ -99,10 +105,12 @@ export interface rebuttal {
     setUserTalking(id: UserUUID, talking: boolean): void;
     setRoom(socket: rebuttalSocket, id: RoomUUID | null): Promise<void>;
     getGroups(): Promise<PermissionsStorage>;
-    getVoiceSocket(id: UserUUID): rebuttalSocket | undefined;
+    getVoiceSocket(id: UserUUID, room_id: RoomUUID): rebuttalSocket | undefined;
     presentCustomWindow(socket: rebuttalSocket, window: v1_shared_custom_window): void;
     closeCustomWindow(ws: rebuttalSocket, windowid: string): void;
     getExternalUrl(path?: string): string | null;
+
+    buildDeviceList(id: UserUUID, current_conn_uuid?: ConnUUID): Promise<v1_shared_device_metadata[]>;
 }
 
 export type rebuttalInternal = rebuttal & {

@@ -132,7 +132,7 @@ export const examine_test_plugin: pluginInterface = {
                             {
                                 label: 'Current Room',
                                 value:
-                                    user_conns.find((c) => c.currentRoom)?.currentRoom ??
+                                    user_conns.find((c) => c.current_room)?.current_room ??
                                     'None',
                             },
                             { label: 'Hidden', value: String(account.hidden) },

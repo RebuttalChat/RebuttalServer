@@ -13,7 +13,12 @@ import {
 } from '../../storage/types.ts';
 import { type v1_cts_packet } from '../../protocol/iface/v1/client_to_server.iface.ts';
 import { v4 as uuidv4 } from 'uuid';
-import { type v1_shared_message_real } from '../../protocol/iface/v1/shared.iface.ts';
+import type { v1_shared_message_real } from '../../protocol/iface/v1/shared.iface.ts';
+import {
+    build_otpauth_uri,
+    generate_totp_secret,
+    verify_totp_code,
+} from '../../totp.ts';
 import { checker } from '../../protocol/checker.ts';
 
 export const protocolv1 = {
@@ -32,7 +37,7 @@ export const protocolv1 = {
         }
         // Connection has just transfered from another protocol to v1.
         // Give them the information they'd expect to have
-        socket.suppress = false;
+        socket.suppress = server.isUserSuppressed(socket.id);
         server.sendTo(socket, {
             type: 'login',
             user_id: socket.id,
@@ -52,17 +57,15 @@ export const protocolv1 = {
             type: "welcome",
             context_menus: server.contextmenu,
         });
-        // Alert everyone else
+        server.sendTo(socket, {
+            type: 'two_factor_status',
+            enabled: (typeof user.two_factor_secret === "string" && user.two_factor_secret.length > 10),
+        });
+        await server.sendUpdateDevices(socket.id);
         await server.sendUpdateRooms();
         await server.sendUpdateUsers();
-        for (const [user_id, state] of server.chatdevStates.entries()) {
-            server.sendTo(socket, {
-                type: 'chat_dev',
-                user_id,
-                video: state.video,
-                audio: state.audio,
-            });
-        }
+
+        // TODO Chatdev later
     },
     handle: async function (
         server: rebuttal,
@@ -72,6 +75,10 @@ export const protocolv1 = {
         if (socket.id === null) {
             throw new Error('logged in user without an id');
         }
+        if (socket.conn_uuid == null) {
+            throw new Error("logged in user without a conn_uuid");
+        }
+        console.log(data);
         checker.v1_cts_packet.check(data);
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         const packet = data as v1_cts_packet;
@@ -214,13 +221,13 @@ export const protocolv1 = {
                 return;
             case 'leave_room':
                 {
-                    if (!socket.currentRoom) {
+                    if (!socket.current_room) {
                         return;
                     }
                     await event.trigger('userleaveroom', {
                         userUuid: socket.id,
                         userName: socket.name,
-                        roomUuid: socket.currentRoom,
+                        roomUuid: socket.current_room,
                     });
                     await server.setRoom(socket, null);
                     await server.sendUpdateRooms();
@@ -228,55 +235,46 @@ export const protocolv1 = {
                 return;
             case 'video':
                 {
-                    if (!socket.currentRoom) {
+                    if (!socket.current_room) {
                         return;
                     }
                     if (packet.to_user_id && packet.payload) {
-                        const target = server.getVoiceSocket(packet.to_user_id);
-                        if (target) {
-                            server.sendTo(target, {
-                                type: 'video',
-                                from_user_id: socket.id,
-                                to_user_id: packet.to_user_id,
-                                payload: packet.payload,
-                            });
-                        }
+                        server.sendToUserInRoom(packet.to_user_id, socket.current_room, {
+                            type: 'video',
+                            from_user_id: socket.id,
+                            to_user_id: packet.to_user_id,
+                            payload: packet.payload,
+                        });
                     }
                 }
                 return;
             case 'go_live':
                 {
-                    if (!socket.currentRoom) {
+                    if (!socket.current_room) {
                         return;
                     }
-                    if ('livelabel' in packet && 'livestate' in packet) {
-                        socket.livestate = packet.live_state;
-                        server.sendToAllV1({
-                            type: 'go_live',
-                            live_state: packet.live_state,
-                            live_label: packet.live_label,
-                            user_id: socket.id,
-                        });
-                        if (packet.livestate) {
-                            socket.livelabel = packet.live_label;
-                        } else {
-                            socket.livelabel = '';
-                        }
-                        await server.sendUpdateRooms();
+                    socket.live_state = packet.live_state;
+                    server.sendToAllV1({
+                        type: 'go_live',
+                        live_state: packet.live_state,
+                        live_label: packet.live_label,
+                        user_id: socket.id,
+                    });
+                    if (packet.live_state) {
+                        socket.live_label = packet.live_label;
                     } else {
-                        server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Not enough info ' + JSON.stringify(packet),
-                        });
+                        socket.live_label = '';
                     }
+                    await server.sendUpdateRooms();
+
                 }
                 return;
             case 'let_me_see':
                 {
-                    if (!socket.currentRoom) {
+                    if (!socket.current_room) {
                         return;
                     }
-                    const target = server.getVoiceSocket(packet.to_user_id);
+                    const target = server.getVoiceSocket(packet.to_user_id, socket.current_room);
                     if (target) {
                         server.sendTo(target, {
                             type: 'let_me_see',
@@ -730,21 +728,7 @@ export const protocolv1 = {
                 return;
             case 'chat_dev':
                 {
-                    const voice_socket = server.getVoiceSocket(socket.id);
-                    if (voice_socket && voice_socket !== socket) {
-                        return;
-                    }
-                    const state = {
-                        video: packet.video,
-                        audio: packet.audio,
-                    };
-                    server.chatdevStates.set(socket.id, state);
-                    server.sendToAllV1({
-                        type: 'chat_dev',
-                        user_id: socket.id,
-                        video: state.video,
-                        audio: state.audio,
-                    });
+                    // Stripped for now, will come back to this later
                 }
                 return;
             case 'server_mute':
@@ -781,8 +765,8 @@ export const protocolv1 = {
                         server.setUserTalking(talker_id, packet.talking);
                     }
 
-                    if (socket.currentRoom) {
-                        server.sendToRoom(socket.currentRoom,
+                    if (socket.current_room) {
+                        server.sendToRoom(socket.current_room,
                             {
                                 type: 'room_talking',
                                 user_id: socket.id,
@@ -816,6 +800,90 @@ export const protocolv1 = {
                             ref: socket,
                         });
                     }
+                }
+                return;
+            case 'revoke_device':
+                {
+                    const trust = await server.storage.getDeviceTrust(packet.conn_uuid);
+                    if (!trust || trust.user_id !== socket.id) {
+                        server.sendTo(socket, { type: 'error', message: 'Device not found' });
+                        return;
+                    }
+                    await server.storage.removeDeviceTrust(packet.conn_uuid);
+                    server.disconnectConn(packet.conn_uuid);
+                    await server.sendUpdateDevices(socket.id);
+                }
+                return;
+
+            case 'begin_two_factor_setup':
+                {
+                    const user = await server.storage.getAccountByID(socket.id);
+                    if (!user) {
+                        return;
+                    }
+                    if (typeof user.two_factor_secret === "string" && user.two_factor_secret.length > 10) {
+                        server.sendTo(socket, {
+                            type: 'error',
+                            message: 'Two-factor authentication is already enabled',
+                        });
+                        return;
+                    }
+                    const secret = generate_totp_secret();
+                    socket.pending_2fa_secret = secret;
+                    const otpauth_uri = build_otpauth_uri(
+                        secret,
+                        user.email,
+                        server.config.servername ?? 'Rebuttal',
+                    );
+                    server.sendTo(socket, {
+                        type: 'two_factor_setup_challenge',
+                        secret,
+                        otpauth_uri,
+                    });
+                }
+                return;
+            case 'confirm_two_factor_setup':
+                {
+                    const pending_secret = socket.pending_2fa_secret;
+                    if (!pending_secret) {
+                        server.sendTo(socket, {
+                            type: 'error',
+                            message: 'No pending two-factor setup',
+                        });
+                        return;
+                    }
+                    if (!verify_totp_code(pending_secret, packet.code)) {
+                        server.sendTo(socket, {
+                            type: 'two_factor_status',
+                            enabled: false,
+                        });
+                        return;
+                    }
+                    const user = await server.storage.getAccountByID(socket.id);
+                    if (!user) {
+                        return;
+                    }
+                    user.two_factor_secret = pending_secret;
+                    socket.pending_2fa_secret = null;
+                    await server.storage.updateAccount(user);
+
+                    if (socket.conn_uuid && socket.device) {
+                        const now = Date.now();
+                        const existing = await server.storage.getDeviceTrust(socket.conn_uuid);
+                        await server.storage.updateDeviceTrust({
+                            conn_uuid: socket.conn_uuid,
+                            user_id: socket.id,
+                            device: socket.device,
+                            trusted_at: existing ? existing.trusted_at : now,
+                            last_seen: now,
+                            last_full_2fa_at: now,
+                        });
+                    }
+                    server.sendToID(socket.id, {
+                        type: 'two_factor_status',
+                        enabled: true,
+                    });
+                    await server.sendUpdateDevices(socket.id);
                 }
                 return;
         }

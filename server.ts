@@ -18,7 +18,7 @@ import {
 } from './storage/types.ts';
 import { env } from 'process';
 import { v4 as uuidv4 } from 'uuid';
-import { type v1_shared_room, type v1_shared_user, type UserUUID, type RoomUUID, type v1_shared_custom_window } from './protocol/iface/v1/shared.iface.ts';
+import type { v1_shared_room, v1_shared_user, UserUUID, RoomUUID, v1_shared_custom_window, ConnUUID, v1_shared_device_metadata } from './protocol/iface/v1/shared.iface.ts';
 import { type any_stc_packet } from './protocol/iface/all.iface.ts';
 import { checker } from './protocol/checker.ts';
 import { type contextMenu, type rebuttalSocket, type config, type rebuttalInternal } from './types.ts';
@@ -212,9 +212,9 @@ export async function create_rebuttal(config: config) {
                 // Set all initial values
                 ws.protocol_version = "";
                 ws.id = null;
-                ws.currentRoom = null;
-                ws.livestate = false;
-                ws.livelabel = "";
+                ws.current_room = null;
+                ws.live_state = false;
+                ws.live_label = "";
                 ws.name = "";
                 ws.talking = false;
                 ws.suppress = false;
@@ -297,10 +297,19 @@ export async function create_rebuttal(config: config) {
             for (const client of Object.values<rebuttalSocket>(
                 this.connections,
             )) {
-                if (client.currentRoom === roomid) {
+                if (client.current_room === roomid) {
                     this.sendTo(client, message);
                 }
             }
+        },
+
+        sendToUserInRoom: function (id: UserUUID, room_id: RoomUUID, message: any_stc_packet): boolean {
+            const target = this.getVoiceSocket(id, room_id);
+            if (!target) {
+                return false;
+            }
+            this.sendTo(target, message);
+            return true;
         },
 
         sendUpdateUsers: async function () {
@@ -330,6 +339,41 @@ export async function create_rebuttal(config: config) {
             });
         },
 
+        sendUpdateDevices: async function (id: UserUUID) {
+            let base_devices: Awaited<ReturnType<typeof this.buildDeviceList>> | null = null;
+            for (const sock of this.connections) {
+                if (sock.protocol_version !== 'v1' || sock.id !== id || !sock.conn_uuid) continue;
+                if (!base_devices) {
+                    base_devices = await this.buildDeviceList(id, sock.conn_uuid);
+                }
+                const conn_uuid = sock.conn_uuid;
+                this.sendTo(sock, {
+                    type: 'update_devices',
+                    devices: base_devices.map((d) => ({
+                        ...d,
+                        is_current: d.conn_uuid === conn_uuid,
+                    })),
+                });
+            }
+        },
+
+        buildDeviceList: async function (id: UserUUID, current_conn_uuid: ConnUUID): Promise<v1_shared_device_metadata[]> {
+            const trusted = await this.storage.getDevicesForUser(id);
+            const active_conns = new Set(
+                this.connections
+                    .filter((c) => c.protocol_version === 'v1' && c.id === id && c.conn_uuid !== null)
+                    .map((c) => c.conn_uuid),
+            );
+            return trusted.map((rec) => ({
+                conn_uuid: rec.conn_uuid,
+                trusted_at: rec.trusted_at,
+                last_seen: rec.last_seen,
+                online: active_conns.has(rec.conn_uuid),
+                is_current: current_conn_uuid != null && rec.conn_uuid === current_conn_uuid,
+                device: rec.device,
+            }));
+        },
+
         getUsersInRoom: function (roomid: RoomUUID) {
             const users: v1_shared_user[] = [];
             for (const connection of Object.values<rebuttalSocket>(
@@ -338,13 +382,13 @@ export async function create_rebuttal(config: config) {
                 if (connection.id === null) {
                     continue;
                 }
-                if (connection.currentRoom === roomid) {
+                if (connection.current_room === roomid) {
                     const user: v1_shared_user = {
                         id: connection.id,
                         name: connection.name,
-                        live_state: connection.livestate,
-                        live_label: connection.livelabel,
-                        current_rooms: [connection.currentRoom],
+                        live_state: connection.live_state,
+                        live_label: connection.live_label,
+                        current_rooms: [connection.current_room],
                         talking: false,
                         suppress: false,
                         status: false,
@@ -429,11 +473,11 @@ export async function create_rebuttal(config: config) {
                     connected = true;
                     if (connection.suppress) suppressed = true;
                     if (connection.talking) talking = true;
-                    if (connection.currentRoom && !current_rooms.includes(connection.currentRoom)) {
-                        current_rooms.push(connection.currentRoom);
+                    if (connection.current_room && !current_rooms.includes(connection.current_room)) {
+                        current_rooms.push(connection.current_room);
                     }
-                    if (connection.livelabel != "") live_label = connection.livelabel;
-                    if (connection.livestate) live_state = true;
+                    if (connection.live_label != "") live_label = connection.live_label;
+                    if (connection.live_state) live_state = true;
                 }
             }
             const user: v1_shared_user = {
@@ -472,7 +516,7 @@ export async function create_rebuttal(config: config) {
             if (room && room.type !== 'voice') {
                 return;
             }
-            if (roomid == socket.currentRoom) {
+            if (roomid == socket.current_room) {
                 return;
             }
             if (socket.id == null) {
@@ -482,11 +526,11 @@ export async function create_rebuttal(config: config) {
 
             if (roomid !== null) {
                 for (const other of this.connections) {
-                    if (other !== socket && other.id === socket.id && other.currentRoom !== null) {
-                        const prev_room = other.currentRoom;
-                        other.currentRoom = null;
-                        other.livestate = false;
-                        other.livelabel = '';
+                    if (other !== socket && other.id === socket.id && other.current_room !== null) {
+                        const prev_room = other.current_room;
+                        other.current_room = null;
+                        other.live_state = false;
+                        other.live_label = '';
                         other.talking = false;
                         this.sendToAllV1({
                             type: 'leave_room',
@@ -497,11 +541,11 @@ export async function create_rebuttal(config: config) {
                 }
             }
 
-            if (socket.currentRoom) {
-                const prev_room = socket.currentRoom;
-                socket.currentRoom = null;
-                socket.livestate = false;
-                socket.livelabel = '';
+            if (socket.current_room) {
+                const prev_room = socket.current_room;
+                socket.current_room = null;
+                socket.live_state = false;
+                socket.live_label = '';
                 socket.talking = false;
                 this.sendToAllV1({
                     type: 'leave_room',
@@ -509,7 +553,7 @@ export async function create_rebuttal(config: config) {
                     room_id: prev_room,
                 });
             }
-            socket.currentRoom = roomid;
+            socket.current_room = roomid;
             if (roomid) {
                 this.sendToAllV1({
                     type: 'join_room',
@@ -541,9 +585,13 @@ export async function create_rebuttal(config: config) {
             return array;
         },
 
-        getVoiceSocket(id: UserUUID): rebuttalSocket | undefined {
+        getVoiceSocket(id: UserUUID, room_id?: RoomUUID): rebuttalSocket | undefined {
             return this.connections.find(
-                (c) => c.protocol_version === 'v1' && c.id === id && c.currentRoom !== null,
+                (c) =>
+                    c.protocol_version === 'v1' &&
+                    c.id === id &&
+                    c.current_room !== null &&
+                    (room_id === undefined || c.current_room === room_id),
             );
         },
 

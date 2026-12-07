@@ -3,13 +3,15 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import { type rebuttal } from '../types.ts';
 import { create_rebuttal } from '../server.ts';
-import requestws from 'superwstest';
 import iconv_lite from 'iconv-lite';
 iconv_lite.encodingExists('foo');
 import { event, priority } from '../events.ts';
 import assert from 'assert';
 import { v4 as uuidv4 } from 'uuid';
 import { generate_totp_code } from '../totp.ts';
+import type { v0_shared_device } from '../protocol/iface/v0/shared.iface.ts';
+import { connect_test_ws } from './typed_server.ts';
+import type { any_cts_packet } from '../protocol/iface/all.iface.ts';
 
 describe('protocol v0', () => {
     const admin_password = 'IHaveThisAmazingAdminPasswordForTesting';
@@ -17,12 +19,12 @@ describe('protocol v0', () => {
         os: 'Linux',
         client: 'RebuttalTest',
         type: 'desktop',
-    };
+    } satisfies v0_shared_device;
     const device2 = {
         os: "NotLinux",
         client: "RebuttalTest",
         type: "desktop"
-    }
+    } satisfies v0_shared_device;
     let rebuttal: rebuttal | null = null;
 
     beforeAll(async () => {
@@ -65,8 +67,7 @@ describe('protocol v0', () => {
     it('turns away clients using malformed JSON', async () => {
         expect.assertions(0);
         assert(rebuttal !== null);
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -78,8 +79,7 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -103,8 +103,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -130,16 +130,17 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
             )
             .sendJson({
-                type: 'createroom',
-                roomType: 'text',
-                roomName: 'Testers chat',
+                type: 'create_room',
+                room_type: 'text',
+                room_name: 'Testers chat',
+                position: 100,
             })
             .expectJson((reply) => reply.type === 'error')
             .expectClosed();
@@ -149,8 +150,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -173,8 +174,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -197,8 +198,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
         const this_conn_uuid = uuidv4();
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -232,8 +233,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
         const inf_conn_uuid = uuidv4();
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -266,12 +267,13 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
             )
+            // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
             .sendJson({
                 type: 'signup',
                 email: 'admin@example.com',
@@ -279,7 +281,7 @@ describe('protocol v0', () => {
                 sign_up: 'sign_up',
                 conn_uuid: uuidv4(),
                 device: device1,
-            })
+            } as unknown as any_cts_packet)
             .expectJson((reply) => reply.type === 'error')
             .close()
             .expectClosed();
@@ -288,8 +290,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -311,8 +313,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -333,8 +335,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
         const session_conn_uuid = uuidv4();
-        const first_socket = requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        const first_socket = connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -347,8 +349,8 @@ describe('protocol v0', () => {
             .expectJson((reply) => reply.type === 'login' && reply.success == true);
 
         await first_socket;
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -367,8 +369,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login_two_factor',
@@ -391,8 +393,8 @@ describe('protocol v0', () => {
             two_factor_secret: twofa_secret,
         }, 'TwoFactorTestPass123');
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -426,8 +428,8 @@ describe('protocol v0', () => {
             password_hash: '',
             group: 'user',
         }, 'OtherUserPass123');
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -440,8 +442,8 @@ describe('protocol v0', () => {
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
             .close()
             .expectClosed();
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -473,8 +475,8 @@ describe('protocol v0', () => {
             group: 'user',
             two_factor_secret: twofa_secret,
         }, 'TwoFactorTestPass123');
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -496,8 +498,8 @@ describe('protocol v0', () => {
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
             .close()
             .expectClosed();
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -510,8 +512,8 @@ describe('protocol v0', () => {
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
             .close()
             .expectClosed();
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -533,8 +535,8 @@ describe('protocol v0', () => {
         expect.assertions(0);
         assert(rebuttal !== null);
         const bound_conn_uuid = uuidv4();
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -552,8 +554,8 @@ describe('protocol v0', () => {
             )
             .close()
             .expectClosed();
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -579,8 +581,8 @@ describe('protocol v0', () => {
         assert(rebuttal !== null);
         const shared_conn_uuid = uuidv4();
         const fresh_conn_uuid = uuidv4();
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -593,8 +595,8 @@ describe('protocol v0', () => {
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
             .close()
             .expectClosed();
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson((reply) => reply.type === 'connect')
             .sendJson({
                 type: 'login',
@@ -628,8 +630,8 @@ describe('protocol v0', () => {
         });
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -655,8 +657,8 @@ describe('protocol v0', () => {
         });
         assert(rebuttal !== null);
 
-        await requestws(rebuttal.server)
-            .ws('/ipc', { rejectUnauthorized: false })
+        await connect_test_ws(rebuttal.server)
+
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
