@@ -6,8 +6,6 @@ import fs from 'fs';
 import path from 'path';
 
 import { event, priority, type Event } from './events.ts';
-import { protocolv0 } from './handler/v0/p.ts';
-import { protocolv1 } from './handler/v1/p.ts';
 
 import { create_storage_guard } from './storage/guard.ts';
 import { jsonstorage } from './storage/json.ts';
@@ -23,12 +21,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { type v1_shared_room, type v1_shared_user, type UserUUID, type RoomUUID, type v1_shared_custom_window } from './protocol/iface/v1/shared.iface.ts';
 import { type any_stc_packet } from './protocol/iface/all.iface.ts';
 import { checker } from './protocol/checker.ts';
-import {
-    type config,
-    type rebuttalInternal,
-    type contextMenu,
-    type rebuttalSocket
-} from './types.ts';
+import { type contextMenu, type rebuttalSocket, type config, type rebuttalInternal } from './types.ts';
+import protocolv0 from './handler/v0/p.ts';
+import protocolv1 from './handler/v1/p.ts';
 
 export async function create_rebuttal(config: config) {
     const app = express();
@@ -668,7 +663,8 @@ export async function create_rebuttal(config: config) {
                     ref: ws,
                     welcomeObj: {
                         type: 'connect',
-                        message: this.config.servername,
+                        name: this.config.servername,
+                        message: this.config.servermotd ?? '',
                         icon: this.config.serverimg,
                         protocols: this.protocols,
                     },

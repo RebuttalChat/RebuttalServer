@@ -2,6 +2,7 @@ import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import https from 'https';
 import http from 'http';
+import { type ConnUUID } from './protocol/iface/v0/shared.iface.ts';
 import {
     type PermissionsStorage,
     type AccountStorage,
@@ -14,7 +15,6 @@ import {
     type RoomUUID,
     type v1_shared_custom_window,
 } from './protocol/iface/v1/shared.iface.ts';
-import { type ConnUUID } from './protocol/iface/v0/shared.iface.ts';
 import { type any_stc_packet } from './protocol/iface/all.iface.ts';
 
 export interface config {
@@ -24,6 +24,7 @@ export interface config {
     keypath?: string;
     port?: number;
     servername?: string;
+    servermotd?: string;
     serverimg?: string;
     gravatarfallback?: string;
     infinitesignup?: string;

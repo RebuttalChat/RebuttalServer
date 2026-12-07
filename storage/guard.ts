@@ -12,10 +12,11 @@ import { createCheckers } from 'ts-interface-checker';
 import types_iface from './types-ti.ts';
 import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import types_v1_shared from '../protocol/iface/v1/shared.iface-ti.ts';
+import types_v0_shared from '../protocol/iface/v0/shared.iface-ti.ts';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { type config } from '../types.ts';
-const checker = createCheckers(types_iface, types_v1_shared);
+const checker = createCheckers(types_iface, types_v0_shared, types_v1_shared);
 
 function is_message(input: unknown): input is v1_shared_message_real {
     checker.v1_shared_message_real.check(input);
