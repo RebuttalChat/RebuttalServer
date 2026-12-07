@@ -526,4 +526,78 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         ).toBeNull();
         await storage.exit();
     });
+    it('Storage ' + sname + ' stores are retreives 2FA details', async () => {
+        const storage = create_storage_guard(await storage_promise(), {
+            storage: 'json',
+            plugins: [],
+        });
+        expect.assertions(8);
+        const user_uuid = uuidv4();
+        const conn_uuid1 = uuidv4();
+        const conn_uuid2 = uuidv4();
+        await storage.createAccount({
+            id: user_uuid,
+            name: 'twofauser',
+            password_hash: '',
+            email: 'twofa@example.com',
+            group: 'user',
+            two_factor_secret: 'JBSWY3DPEHPK3PXP',
+        }, 'supersecurepassword');
+
+        const fetched = await storage.getAccountByID(user_uuid);
+        expect(fetched).toMatchObject({
+            id: user_uuid,
+            two_factor_secret: 'JBSWY3DPEHPK3PXP',
+        });
+
+        const now = Date.now();
+        await storage.updateDeviceTrust({
+            conn_uuid: conn_uuid1,
+            user_id: user_uuid,
+            device: { os: 'Linux', client: 'RebuttalWeb', type: 'desktop' },
+            trusted_at: now,
+            last_seen: now,
+            last_full_2fa_at: now,
+        });
+        await storage.updateDeviceTrust({
+            conn_uuid: conn_uuid2,
+            user_id: user_uuid,
+            device: { os: 'Android', client: 'RebuttalMobile', type: 'mobile' },
+            trusted_at: now,
+            last_seen: now,
+            last_full_2fa_at: now,
+        });
+
+        expect(await storage.getDeviceTrust(conn_uuid1)).toMatchObject({
+            conn_uuid: conn_uuid1,
+            user_id: user_uuid,
+            device: { os: 'Linux', client: 'RebuttalWeb', type: 'desktop' },
+        });
+        expect(await storage.getDeviceTrust(uuidv4())).toBeNull();
+        expect(await storage.getDevicesForUser(user_uuid)).toHaveLength(2);
+
+        // Update existing device trust record
+        await storage.updateDeviceTrust({
+            conn_uuid: conn_uuid1,
+            user_id: user_uuid,
+            device: { os: 'Linux', client: 'RebuttalWeb', type: 'desktop' },
+            trusted_at: now,
+            last_seen: now + 5000,
+            last_full_2fa_at: now + 5000,
+        });
+        expect(await storage.getDeviceTrust(conn_uuid1)).toMatchObject({
+            last_seen: now + 5000,
+        });
+
+        // Remove single device
+        await storage.removeDeviceTrust(conn_uuid1);
+        expect(await storage.getDeviceTrust(conn_uuid1)).toBeNull();
+        expect(await storage.getDevicesForUser(user_uuid)).toHaveLength(1);
+
+        // Removing account cascades to remaining device trust records
+        await storage.removeAccount(user_uuid);
+        expect(await storage.getDevicesForUser(user_uuid)).toHaveLength(0);
+        await storage.exit();
+    });
+
 });

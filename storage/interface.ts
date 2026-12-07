@@ -1,12 +1,14 @@
+import { type ConnUUID } from "../protocol/iface/v0/shared.iface.ts";
 import {
     type RoomUUID,
     type UserUUID,
-    type v1_shared_message_real
+    type v1_shared_message_real,
 } from "../protocol/iface/v1/shared.iface.ts"
 import {
     type RoomStorage,
     type AccountStorage,
     type pluginData,
+    type DeviceTrustStorage,
 } from "./types.ts";
 
 
@@ -62,6 +64,10 @@ export interface StorageInterface {
     removeGroup(groupname: string): Promise<void>;
     expendSignUp(invite: string): Promise<string | null>;
 
+    getDeviceTrust(conn_uuid: ConnUUID): Promise<DeviceTrustStorage | null>;
+    getDevicesForUser(user_id: UserUUID): Promise<DeviceTrustStorage[]>;
+    updateDeviceTrust(record: DeviceTrustStorage): Promise<void>;
+    removeDeviceTrust(conn_uuid: ConnUUID): Promise<void>;
 
     deletePluginData(plugin_name: string, key: string): Promise<void>;
     deleteAllPluginData(plugin_name: string): Promise<void>;

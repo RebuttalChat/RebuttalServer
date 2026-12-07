@@ -2,7 +2,7 @@ import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import https from 'https';
 import http from 'http';
-import { type ConnUUID } from './protocol/iface/v0/shared.iface.ts';
+import { v0_shared_device, type ConnUUID } from './protocol/iface/v0/shared.iface.ts';
 import {
     type PermissionsStorage,
     type AccountStorage,
@@ -57,6 +57,8 @@ export type rebuttalSocket = WebSocket & {
     talking: boolean;
     suppress: boolean;
     conn_uuid: ConnUUID;
+    pending_2fa_login: v0_shared_device | null;
+    pending_2fa_secret: string | null;
 };
 
 export interface rebuttal {

@@ -6,13 +6,14 @@ import {
     type bool,
     type idx,
     type str,
+    DeviceTrustStorage,
 } from './types.ts';
 import { type StorageInterface } from './interface.ts';
 import { createCheckers } from 'ts-interface-checker';
 import types_iface from './types-ti.ts';
 import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
-import types_v1_shared from '../protocol/iface/v1/shared.iface-ti.ts';
 import types_v0_shared from '../protocol/iface/v0/shared.iface-ti.ts';
+import types_v1_shared from '../protocol/iface/v1/shared.iface-ti.ts';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { type config } from '../types.ts';
@@ -75,6 +76,18 @@ function is_idx(input: unknown): input is idx {
 
 function is_string(input: unknown): input is str {
     checker.str.check(input);
+    return true;
+}
+
+function is_device_trust(input: unknown): input is DeviceTrustStorage {
+    checker.DeviceTrustStorage.check(input);
+    return true;
+}
+
+function is_device_trust_list(input: unknown[]): input is DeviceTrustStorage[] {
+    for (const val of input) {
+        checker.DeviceTrustStorage.check(val);
+    }
     return true;
 }
 
@@ -360,6 +373,32 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
             }
             user.password_hash = bcrypt.hashSync(password, 10);
             await inner.updateAccount(user);
+        },
+
+        getDeviceTrust: async function (conn_uuid) {
+            is_string(conn_uuid);
+            const ret = await inner.getDeviceTrust(conn_uuid);
+            if (ret == null) {
+                return null;
+            }
+            is_device_trust(ret);
+            return ret;
+        },
+
+        getDevicesForUser: async function (user_id) {
+            is_string(user_id);
+            const ret = await inner.getDevicesForUser(user_id);
+            is_device_trust_list(ret);
+            return ret;
+        },
+        updateDeviceTrust: async function (record) {
+            is_device_trust(record);
+            await inner.updateDeviceTrust(record);
+        },
+
+        removeDeviceTrust: async function (conn_uuid) {
+            is_string(conn_uuid);
+            await inner.removeDeviceTrust(conn_uuid);
         },
 
         setPluginData: async function (
