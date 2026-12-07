@@ -27,6 +27,9 @@ export const protocolv1 = {
         if (socket.id === null) {
             throw new Error('logged in user without an id');
         }
+        if (socket.conn_uuid === null) {
+            throw new Error('logged in user without a conn id');
+        }
         // Connection has just transfered from another protocol to v1.
         // Give them the information they'd expect to have
         socket.suppress = false;

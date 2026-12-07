@@ -2,7 +2,7 @@ import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import https from 'https';
 import http from 'http';
-import { v0_shared_device, type ConnUUID } from './protocol/iface/v0/shared.iface.ts';
+import { type v0_shared_device, type ConnUUID } from './protocol/iface/v0/shared.iface.ts';
 import {
     type PermissionsStorage,
     type AccountStorage,
@@ -46,18 +46,25 @@ export interface contextMenus {
     voice_room: contextMenu[];
     message: contextMenu[];
 }
+export interface pendingTwoFactorLogin {
+    user_id: UserUUID;
+    protocol: string;
+    conn_uuid: ConnUUID;
+    device: v0_shared_device;
+}
 
 export type rebuttalSocket = WebSocket & {
     protocol_version: string;
     id: UserUUID | null;
+    conn_uuid: ConnUUID | null;
+    device: v0_shared_device | null;
     currentRoom: RoomUUID | null;
     livestate: boolean;
     livelabel: string;
     name: string;
     talking: boolean;
     suppress: boolean;
-    conn_uuid: ConnUUID;
-    pending_2fa_login: v0_shared_device | null;
+    pending_2fa_login: pendingTwoFactorLogin | null;
     pending_2fa_secret: string | null;
 };
 

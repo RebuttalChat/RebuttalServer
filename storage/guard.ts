@@ -6,7 +6,7 @@ import {
     type bool,
     type idx,
     type str,
-    DeviceTrustStorage,
+    type DeviceTrustStorage,
 } from './types.ts';
 import { type StorageInterface } from './interface.ts';
 import { createCheckers } from 'ts-interface-checker';

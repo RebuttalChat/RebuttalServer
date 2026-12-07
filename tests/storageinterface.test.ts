@@ -180,11 +180,11 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
 
         expect(messages[1]).toMatchObject({
             idx: 16,
-            roomid: room_uuid,
+            room_id: room_uuid,
             tags: [],
             text: 'A whole new meaning',
-            userid: user_uuid,
-            username: 'userName',
+            user_id: user_uuid,
+            user_name: 'userName',
             url: null,
             img: null,
             type: null,
@@ -199,23 +199,23 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
 
         expect(messages[1]).toMatchObject({
             idx: 16,
-            roomid: room_uuid,
+            room_id: room_uuid,
             tags: [],
             text: 'A whole new meaning',
-            userid: user_uuid,
-            username: 'userName',
+            user_id: user_uuid,
+            user_name: 'userName',
         });
         expect(messages[0]).toMatchObject({
             idx: 15,
             text: '*Message Removed*',
-            userid: user_uuid,
+            user_id: user_uuid,
         });
 
         expect(await storage.getMessage(uuidv4(), 0)).toBeNull();
         expect(await storage.getMessage(room_uuid, 10000)).toBeNull();
         expect(await storage.getMessage(room_uuid, 15)).toMatchObject({
             text: '*Message Removed*',
-            userid: user_uuid,
+            user_id: user_uuid,
         });
         await storage.exit();
     });

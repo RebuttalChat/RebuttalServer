@@ -6,7 +6,7 @@ import {
     type AccountStorage,
     type PermissionsStorage,
     type pluginData,
-    DeviceTrustStorage,
+    type DeviceTrustStorage,
 } from './types.ts';
 import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { type StorageInterface } from './interface.ts';

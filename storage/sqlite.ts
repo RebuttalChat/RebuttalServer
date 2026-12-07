@@ -91,6 +91,7 @@ function sqluser_to_user(in_user: sqlite_user) {
         group: in_user.groupid,
         avatar: (in_user.avatar && in_user.avatar.length > 0) ? in_user.avatar : undefined,
         hidden: in_user.hidden == 1 ? true : false,
+        two_factor_secret: (in_user.two_factor_secret && in_user.two_factor_secret.length > 0) ? in_user.two_factor_secret : undefined,
     };
     return account;
 }
@@ -220,15 +221,18 @@ export async function sqlitestorage(file_name: string) {
         'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret FROM user WHERE email = @email',
     );
     const stmt_get_account_by_id: Sqlite.Statement<{ id: string }, sqlite_user> = db.prepare(
-        'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret, FROM user WHERE id = @id',
+        'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret FROM user WHERE id = @id',
     );
     const stmt_get_all_rooms: Sqlite.Statement<object, sqlite_room> = db.prepare('SELECT id, name, type, position FROM room');
     const stmt_get_all_accounts: Sqlite.Statement<object, sqlite_user> = db.prepare('SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret FROM user');
-    const stmt_create_account: Sqlite.Statement<sqlite_user, void> = db.prepare(
-        'INSERT INTO user (id,name,email,passwordhash,avatar,groupid,hidden, two_factor_secret) VALUES (@id, @name, @email, @passwordhash, @avatar, @groupid, @hidden, @two_factor_secret)',
+    const stmt_create_account: Sqlite.Statement<sqlite_user, void> = db.prepare('INSERT INTO user' +
+        '( id,  name,  email,  passwordhash,  avatar,  groupid,  hidden,  two_factor_secret) VALUES ' +
+        '(@id, @name, @email, @passwordhash, @avatar, @groupid, @hidden, @two_factor_secret)',
     );
     const stmt_create_room: Sqlite.Statement<sqlite_room, void> = db.prepare(
-        'INSERT INTO room (id,name,type, position) VALUES (@id, @name, @type, @position)',
+        'INSERT INTO room ' +
+        '( id,  name,  type,  position) VALUES ' +
+        '(@id, @name, @type, @position)',
     );
     const stmt_update_account: Sqlite.Statement<sqlite_user, void> = db.prepare(
         'UPDATE user SET name = @name, avatar = @avatar, groupid = @groupid, hidden = @hidden, passwordhash = @passwordhash, two_factor_secret = @two_factor_secret WHERE id = @id ',

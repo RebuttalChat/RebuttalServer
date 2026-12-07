@@ -2,10 +2,10 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 /* eslint-disable @typescript-eslint/require-await */
 import mysql, { Connection, type RowDataPacket } from 'mysql2/promise';
-import { type pluginData, type AccountStorage, type RoomStorage, DeviceTrustStorage } from './types.ts';
+import { type pluginData, type AccountStorage, type RoomStorage, type DeviceTrustStorage } from './types.ts';
 import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { type StorageInterface } from './interface.ts';
-import { v0_shared_device_type } from '../protocol/iface/v0/shared.iface.ts';
+import { type v0_shared_device_type } from '../protocol/iface/v0/shared.iface.ts';
 
 type sql_message = {
     idx: number,
