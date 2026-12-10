@@ -13,7 +13,7 @@ import {
 } from '../../storage/types.ts';
 import { type v1_cts_packet } from '../../protocol/iface/v1/client_to_server.iface.ts';
 import { v4 as uuidv4 } from 'uuid';
-import type { v1_shared_message_real } from '../../protocol/iface/v1/shared.iface.ts';
+import type { UserUUID, v1_shared_message_real, v1_shared_upload } from '../../protocol/iface/v1/shared.iface.ts';
 import {
     build_otpauth_uri,
     generate_totp_secret,
@@ -21,9 +21,106 @@ import {
 } from '../../totp.ts';
 import { checker } from '../../protocol/checker.ts';
 
+function resolve_user_upload_file(user_id: UserUUID, raw_path: string): string | null {
+    const user_dir = path.resolve('./uploads', user_id);
+    const prefix = `/uploads/${user_id}/`;
+    if (!raw_path.startsWith(prefix)) {
+        return null;
+    }
+    const file_name = raw_path.slice(prefix.length);
+    if (!file_name || file_name.includes('/') || file_name.includes('\\') || file_name === '.' || file_name === '..') {
+        return null;
+    }
+    const candidate = path.resolve(user_dir, file_name);
+    if (!candidate.startsWith(user_dir + path.sep)) {
+        return null;
+    }
+    return candidate;
+}
+
+function resolve_any_upload_file(raw_path: string): string | null {
+    const match = /^\/uploads\/([^/\\]+)\/([^/\\]+)$/.exec(raw_path);
+    if (!match) {
+        return null;
+    }
+    const [, owner_id, file_name] = match;
+    if (owner_id === '.' || owner_id === '..' || file_name === '.' || file_name === '..') {
+        return null;
+    }
+    return resolve_user_upload_file(owner_id, raw_path);
+}
+
+
+async function list_user_uploads(user_id: UserUUID): Promise<v1_shared_upload[]> {
+    const user_dir = path.join('./uploads', user_id);
+    if (!fs.existsSync(user_dir)) {
+        return [];
+    }
+    const entries = await fs.promises.readdir(user_dir, { withFileTypes: true });
+    const uploads: v1_shared_upload[] = [];
+    for (const entry of entries) {
+        if (!entry.isFile()) {
+            continue;
+        }
+        const full_path = path.join(user_dir, entry.name);
+        const stat = await fs.promises.stat(full_path);
+        uploads.push({
+            path: `/uploads/${user_id}/${entry.name}`,
+            file_name: entry.name,
+            user_id,
+            uploaded_at: Math.floor(stat.mtimeMs),
+            size: stat.size,
+        });
+    }
+    return uploads;
+}
+
+async function delete_user_account(
+    server: rebuttal,
+    target_user_id: UserUUID,
+    with_vengeance: boolean,
+): Promise<void> {
+    const devices = await server.storage.getDevicesForUser(target_user_id);
+    for (const dev of devices) {
+        await server.storage.removeDeviceTrust(dev.conn_uuid);
+    }
+
+    if (with_vengeance) {
+        const user_upload_dir = path.join('./uploads', target_user_id);
+        await fs.promises.rm(user_upload_dir, { recursive: true, force: true });
+
+        const rooms = await server.storage.getAllRooms();
+        for (const room of rooms) {
+            if (room.type !== 'text') {
+                continue;
+            }
+            const newest_segment = await server.storage.getTextRoomNewestSegment(room.id);
+            let removed_any = false;
+            for (let seg = 0; seg <= newest_segment; seg++) {
+                const messages = await server.storage.getTextForRoom(room.id, seg);
+                for (const msg of messages) {
+                    if (msg.user_id === target_user_id && msg.idx !== null) {
+                        await server.storage.removeMessage(room.id, msg.idx);
+                        removed_any = true;
+                    }
+                }
+            }
+            if (removed_any) {
+                await server.sendUpdatesMessages(room.id);
+            }
+        }
+    }
+
+    server.disconnectId(target_user_id);
+    await event.trigger('userdelete', {
+        userUuid: target_user_id,
+    });
+    server.disconnectId(target_user_id);
+    await server.storage.removeAccount(target_user_id);
+    await server.sendUpdateUsers();
+}
+
 export const protocolv1 = {
-    uploadDir: './uploads',
-    uploadUri: './uploads',
     switch_protocol: async function (
         server: rebuttal,
         socket: rebuttalSocket,
@@ -32,9 +129,11 @@ export const protocolv1 = {
         if (socket.id === null) {
             throw new Error('logged in user without an id');
         }
-        if (socket.conn_uuid === null) {
+        if (socket.conn_id === null) {
             throw new Error('logged in user without a conn id');
         }
+        socket.peer_id = uuidv4();
+
         // Connection has just transfered from another protocol to v1.
         // Give them the information they'd expect to have
         socket.suppress = server.isUserSuppressed(socket.id);
@@ -42,7 +141,8 @@ export const protocolv1 = {
             type: 'login',
             user_id: socket.id,
             success: true,
-            conn_uuid: socket.conn_uuid,
+            conn_id: socket.conn_id,
+            peer_id: socket.peer_id,
         });
         const perms = await server.storage.getGroupPermissionList(user.group);
         server.sendTo(socket, {
@@ -62,10 +162,9 @@ export const protocolv1 = {
             enabled: (typeof user.two_factor_secret === "string" && user.two_factor_secret.length > 10),
         });
         await server.sendUpdateDevices(socket.id);
+        await server.sendServerConfig(socket);
         await server.sendUpdateRooms();
         await server.sendUpdateUsers();
-
-        // TODO Chatdev later
     },
     handle: async function (
         server: rebuttal,
@@ -75,8 +174,11 @@ export const protocolv1 = {
         if (socket.id === null) {
             throw new Error('logged in user without an id');
         }
-        if (socket.conn_uuid == null) {
-            throw new Error("logged in user without a conn_uuid");
+        if (socket.conn_id == null) {
+            throw new Error("logged in user without a conn_id");
+        }
+        if (socket.peer_id == null) {
+            throw new Error("logged in user without a peer_id");
         }
         console.log(data);
         checker.v1_cts_packet.check(data);
@@ -143,20 +245,16 @@ export const protocolv1 = {
                         let filewidth: number | null = null;
                         if (packet.file_name && packet.raw_file) {
                             // TODO File upload before message event?
-                            fs.mkdirSync(path.join(this.uploadDir, socket.id), {
+                            fs.mkdirSync(path.join('./uploads', socket.id), {
                                 recursive: true,
                             });
                             const reg = /[^a-z0-9-_]/gi;
                             let outputfilename = packet.file_name;
                             outputfilename = outputfilename.replace(reg, '');
                             const uuid = uuidv4();
-                            const outputuri = path.join(
-                                this.uploadUri,
-                                socket.id,
-                                outputfilename + uuid,
-                            );
+                            const outputuri = `/uploads/${socket.id}/${outputfilename}${uuid}`;
                             outputfilename = path.join(
-                                this.uploadDir,
+                                './uploads',
                                 socket.id,
                                 outputfilename + uuid,
                             );
@@ -216,7 +314,6 @@ export const protocolv1 = {
                         roomUuid: packet.room_id,
                     });
                     await server.setRoom(socket, packet.room_id);
-                    await server.sendUpdateRooms();
                 }
                 return;
             case 'leave_room':
@@ -230,61 +327,46 @@ export const protocolv1 = {
                         roomUuid: socket.current_room,
                     });
                     await server.setRoom(socket, null);
-                    await server.sendUpdateRooms();
                 }
                 return;
-            case 'video':
-                {
-                    if (!socket.current_room) {
-                        return;
-                    }
-                    if (packet.to_user_id && packet.payload) {
-                        server.sendToUserInRoom(packet.to_user_id, socket.current_room, {
-                            type: 'video',
-                            from_user_id: socket.id,
-                            to_user_id: packet.to_user_id,
-                            payload: packet.payload,
-                        });
-                    }
+            case 'peer_video': {
+                if (!socket.current_room) {
+                    return;
                 }
-                return;
-            case 'go_live':
-                {
-                    if (!socket.current_room) {
-                        return;
-                    }
-                    socket.live_state = packet.live_state;
-                    server.sendToAllV1({
-                        type: 'go_live',
-                        live_state: packet.live_state,
-                        live_label: packet.live_label,
-                        user_id: socket.id,
+                const target = server.getPeerSocket(packet.to);
+                if (
+                    target &&
+                    target.current_room === socket.current_room &&
+                    packet.payload !== undefined
+                ) {
+                    server.sendTo(target, {
+                        type: 'peer_video',
+                        from: socket.peer_id,
+                        to: packet.to,
+                        payload: packet.payload,
                     });
-                    if (packet.live_state) {
-                        socket.live_label = packet.live_label;
-                    } else {
-                        socket.live_label = '';
-                    }
-                    await server.sendUpdateRooms();
-
                 }
                 return;
-            case 'let_me_see':
-                {
-                    if (!socket.current_room) {
-                        return;
-                    }
-                    const target = server.getVoiceSocket(packet.to_user_id, socket.current_room);
-                    if (target) {
-                        server.sendTo(target, {
-                            type: 'let_me_see',
-                            to_user_id: packet.to_user_id,
-                            from_user_id: socket.id,
-                            message: packet.message,
-                        });
-                    }
+            }
+            case 'peer_device_state': {
+                if (!socket.current_room) {
+                    return;
                 }
+                if (packet.webcam !== undefined) {
+                    socket.peer_device_state.webcam = packet.webcam;
+                }
+                if (packet.audio !== undefined) {
+                    socket.peer_device_state.audio = packet.audio;
+                }
+                if (packet.livestream !== undefined) {
+                    socket.peer_device_state.livestream = packet.livestream;
+                }
+                if (packet.talking !== undefined) {
+                    socket.peer_device_state.talking = packet.talking;
+                }
+                server.syncPeerDeviceState(socket);
                 return;
+            }
             case 'create_room':
                 {
                     if (
@@ -428,17 +510,12 @@ export const protocolv1 = {
                     ) {
                         const deleteuser = packet.user_id;
                         if (deleteuser) {
-                            if (packet.with_vengeance) {
-                                // TODO Delete Messages
-                                // TODO Delete Uploads
-                            }
-                            server.disconnectId(deleteuser);
-                            await event.trigger('userdelete', {
-                                userUuid: deleteuser,
-                            });
-                            server.disconnectId(deleteuser);
-                            await server.storage.removeAccount(deleteuser);
-                            await server.sendUpdateUsers();
+                            await delete_user_account(
+                                server,
+                                deleteuser,
+                                Boolean(packet.with_vengeance),
+                            );
+
                         } else {
                             server.sendTo(socket, {
                                 type: 'error',
@@ -726,11 +803,6 @@ export const protocolv1 = {
                     }
                 }
                 return;
-            case 'chat_dev':
-                {
-                    // Stripped for now, will come back to this later
-                }
-                return;
             case 'server_mute':
                 {
                     if (
@@ -755,23 +827,6 @@ export const protocolv1 = {
                             type: 'error',
                             message: 'Permission denied',
                         });
-                    }
-                }
-                return;
-            case 'talking':
-                {
-                    const talker_id = socket.id;
-                    if (talker_id && typeof packet.talking === 'boolean') {
-                        server.setUserTalking(talker_id, packet.talking);
-                    }
-
-                    if (socket.current_room) {
-                        server.sendToRoom(socket.current_room,
-                            {
-                                type: 'room_talking',
-                                user_id: socket.id,
-                                talking: packet.talking,
-                            });
                     }
                 }
                 return;
@@ -804,13 +859,13 @@ export const protocolv1 = {
                 return;
             case 'revoke_device':
                 {
-                    const trust = await server.storage.getDeviceTrust(packet.conn_uuid);
+                    const trust = await server.storage.getDeviceTrust(packet.conn_id);
                     if (!trust || trust.user_id !== socket.id) {
                         server.sendTo(socket, { type: 'error', message: 'Device not found' });
                         return;
                     }
-                    await server.storage.removeDeviceTrust(packet.conn_uuid);
-                    server.disconnectConn(packet.conn_uuid);
+                    await server.storage.removeDeviceTrust(packet.conn_id);
+                    server.disconnectConn(packet.conn_id);
                     await server.sendUpdateDevices(socket.id);
                 }
                 return;
@@ -867,11 +922,11 @@ export const protocolv1 = {
                     socket.pending_2fa_secret = null;
                     await server.storage.updateAccount(user);
 
-                    if (socket.conn_uuid && socket.device) {
+                    if (socket.conn_id && socket.device) {
                         const now = Date.now();
-                        const existing = await server.storage.getDeviceTrust(socket.conn_uuid);
+                        const existing = await server.storage.getDeviceTrust(socket.conn_id);
                         await server.storage.updateDeviceTrust({
-                            conn_uuid: socket.conn_uuid,
+                            conn_uuid: socket.conn_id,
                             user_id: socket.id,
                             device: socket.device,
                             trusted_at: existing ? existing.trusted_at : now,
@@ -885,6 +940,297 @@ export const protocolv1 = {
                     });
                     await server.sendUpdateDevices(socket.id);
                 }
+                return;
+
+            case 'disable_two_factor':
+                {
+                    const user = await server.storage.getAccountByID(socket.id);
+                    if (!user || !user.two_factor_secret) {
+                        server.sendTo(socket, {
+                            type: 'two_factor_status',
+                            enabled: false,
+                        });
+                        return;
+                    }
+                    const authed = await server.storage.getAccountByLogin(user.email, packet.password);
+                    if (!authed || !verify_totp_code(user.two_factor_secret, packet.code)) {
+                        server.sendTo(socket, {
+                            type: 'two_factor_status',
+                            enabled: true,
+                        });
+                        return;
+                    }
+                    user.two_factor_secret = undefined;
+                    await server.storage.updateAccount(user);
+                    server.sendToID(socket.id, {
+                        type: 'two_factor_status',
+                        enabled: false,
+                    });
+                }
+                return;
+            case 'upload':
+                {
+                    if (!packet.file_name || !packet.raw_file) {
+                        server.sendTo(socket, { type: 'error', message: 'Not enough info' });
+                        return;
+                    }
+                    const clean_b64 = packet.raw_file.replace(/\s+/g, '');
+                    if (
+                        clean_b64.length === 0 ||
+                        clean_b64.length % 4 !== 0 ||
+                        !/^[A-Za-z0-9+/]+={0,2}$/.test(clean_b64)
+                    ) {
+                        server.sendTo(socket, { type: 'error', message: 'Invalid base64 upload' });
+                        return;
+                    }
+                    const buffer = Buffer.from(clean_b64, 'base64');
+                    try {
+                        const dim = sizeOfImage(buffer);
+                        if (!dim.width || !dim.height) {
+                            server.sendTo(socket, { type: 'error', message: 'Invalid image upload' });
+                            return;
+                        }
+                    } catch {
+                        server.sendTo(socket, { type: 'error', message: 'Invalid image upload' });
+                        return;
+                    }
+                    await fs.promises.mkdir(path.join('./uploads', socket.id), {
+                        recursive: true,
+                    });
+                    const reg = /[^a-z0-9-_.]/gi;
+                    const clean_name = path.basename(packet.file_name).replace(reg, '') || 'file';
+                    const saved_name = `${uuidv4()}_${clean_name}`;
+                    const disk_path = path.join('./uploads', socket.id, saved_name);
+                    await fs.promises.writeFile(disk_path, buffer);
+
+                    const uploads = await list_user_uploads(socket.id);
+                    server.sendTo(socket, {
+                        type: 'update_uploads',
+                        user_id: socket.id,
+                        uploads,
+                    });
+
+                }
+                return;
+            case 'list_uploads':
+                {
+                    const target_user_id = packet.user_id ?? socket.id;
+                    if (target_user_id !== socket.id) {
+                        const can_manage_uploads = await server.storage.getAccountPermission(
+                            socket.id,
+                            'manageUserUploads',
+                        );
+                        if (!can_manage_uploads) {
+                            server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                            return;
+                        }
+                    }
+                    const uploads = await list_user_uploads(target_user_id);
+                    server.sendTo(socket, {
+                        type: 'update_uploads',
+                        user_id: target_user_id,
+                        uploads,
+                    });
+                }
+                return;
+            case 'delete_upload':
+                {
+                    const target_user_id = packet.user_id ?? socket.id;
+                    if (target_user_id !== socket.id) {
+                        const can_manage_uploads = await server.storage.getAccountPermission(
+                            socket.id,
+                            'manageUserUploads',
+                        );
+                        if (!can_manage_uploads) {
+                            server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                            return;
+                        }
+                    }
+                    const disk_path = resolve_user_upload_file(target_user_id, packet.path);
+                    if (!disk_path || !fs.existsSync(disk_path)) {
+                        server.sendTo(socket, { type: 'error', message: 'Upload not found' });
+                        return;
+                    }
+                    await fs.promises.unlink(disk_path);
+                    const uploads = await list_user_uploads(target_user_id);
+                    server.sendTo(socket, {
+                        type: 'update_uploads',
+                        user_id: target_user_id,
+                        uploads,
+                    });
+                }
+                return;
+            case 'set_avatar':
+                {
+                    const user = await server.storage.getAccountByID(socket.id);
+                    if (!user) {
+                        return;
+                    }
+                    if (packet.path === null) {
+                        user.avatar = undefined;
+                    } else {
+                        const disk_path = resolve_user_upload_file(socket.id, packet.path);
+                        if (!disk_path || !fs.existsSync(disk_path)) {
+                            server.sendTo(socket, { type: 'error', message: 'Avatar upload not found' });
+                            return;
+                        }
+                        user.avatar = packet.path;
+                    }
+                    await server.storage.updateAccount(user);
+                    await server.sendUpdateUsers();
+                }
+                return;
+            case 'set_server_image':
+                {
+                    if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
+                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        return;
+                    }
+                    if (packet.path !== null) {
+                        const disk_path = resolve_any_upload_file(packet.path);
+                        if (!disk_path || !fs.existsSync(disk_path)) {
+                            server.sendTo(socket, { type: 'error', message: 'Server image upload not found' });
+                            return;
+                        }
+                    }
+
+                    server.config.serverimg = packet.path ?? '';
+                    server.saveConfig();
+                    server.sendUpdateServer();
+                }
+                return;
+            case 'set_server_name':
+                {
+                    if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
+                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        return;
+                    }
+                    server.config.servername = packet.name;
+                    server.saveConfig();
+                    server.sendUpdateServer();
+                }
+                return;
+            case 'set_server_motd':
+                {
+                    if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
+                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        return;
+                    }
+                    server.config.servermotd = packet.message;
+                    server.saveConfig();
+                    server.sendUpdateServer();
+                }
+                return;
+            case 'set_gravatar_fallback':
+                {
+                    if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
+                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        return;
+                    }
+                    server.config.gravatarfallback = packet.gravatar_fallback ?? undefined;
+                    server.saveConfig();
+                    await server.sendServerConfig();
+                }
+                return;
+            case 'set_infinite_signup':
+                {
+                    if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
+                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        return;
+                    }
+                    server.config.infinitesignup = packet.group_name ?? undefined;
+                    server.saveConfig();
+                    await server.sendServerConfig();
+                }
+                return;
+            case 'set_external_address':
+                {
+                    if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
+                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        return;
+                    }
+                    server.config.externaldomain = packet.external_domain;
+                    server.config.externalport = packet.external_port;
+                    server.saveConfig();
+                    await server.sendServerConfig();
+                }
+                return;
+            case 'set_plugin_enabled':
+                {
+                    if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
+                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        return;
+                    }
+                    const next_plugins = new Set(server.pending_restart_config.plugins);
+                    if (packet.enabled) {
+                        next_plugins.add(packet.plugin_name);
+                    } else {
+                        next_plugins.delete(packet.plugin_name);
+                    }
+                    server.pending_restart_config.plugins = [...next_plugins];
+                    server.config.plugins = [...next_plugins];
+                    server.pending_restart_config.restart_required = true;
+                    server.saveConfig();
+                    await server.sendServerConfig();
+                }
+                return;
+            case 'set_storage':
+                {
+                    if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
+                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        return;
+                    }
+                    if (!['json', 'sqlite', 'mysql'].includes(packet.storage)) {
+                        server.sendTo(socket, { type: 'error', message: 'Unsupported storage backend' });
+                        return;
+                    }
+                    server.pending_restart_config.storage = packet.storage;
+                    server.config.storage = packet.storage;
+                    server.pending_restart_config.restart_required = true;
+                    server.saveConfig();
+                    await server.sendServerConfig();
+                }
+                return;
+            case 'change_password':
+                {
+                    if (!packet.new_password) {
+                        return;
+                    }
+                    const user = await server.storage.getAccountByID(socket.id);
+                    if (!user) {
+                        return;
+                    }
+                    const authed = await server.storage.getAccountByLogin(user.email, packet.old_password);
+                    if (!authed) {
+                        return;
+                    }
+                    const has_2fa =
+                        typeof user.two_factor_secret === 'string' && user.two_factor_secret.length > 10;
+                    if (has_2fa && (!packet.code || !verify_totp_code(user.two_factor_secret!, packet.code))) {
+                        return;
+                    }
+                    await server.storage.setAccountPassword(socket.id, packet.new_password);
+                }
+                return;
+
+            case 'delete_account':
+                {
+                    const user = await server.storage.getAccountByID(socket.id);
+                    if (!user) {
+                        return;
+                    }
+                    const authed = await server.storage.getAccountByLogin(user.email, packet.password);
+                    if (!authed) {
+                        return;
+                    }
+                    const has_2fa =
+                        typeof user.two_factor_secret === 'string' && user.two_factor_secret.length > 10;
+                    if (has_2fa && (!packet.code || !verify_totp_code(user.two_factor_secret!, packet.code))) {
+                        return;
+                    }
+                    await delete_user_account(server, socket.id, true);
+                }
+                return;
                 return;
         }
     },

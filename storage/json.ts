@@ -132,9 +132,8 @@ export async function jsonstorage(file_name: string | null) {
         },
 
         removeAccount: async function (userid) {
-            const user = await this.getAccountByID(userid);
-            if (user) {
-                const idx = storage.accounts.indexOf(user);
+            const idx = storage.accounts.findIndex((a) => a.id === userid);
+            if (idx !== -1) {
                 storage.accounts.splice(idx, 1);
                 storage.deviceTrust = storage.deviceTrust.filter((d) => d.user_id !== userid);
                 await save();

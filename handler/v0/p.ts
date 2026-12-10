@@ -25,7 +25,7 @@ async function complete_v0_login(
     socket: rebuttalSocket,
     user: AccountStorage,
     protocol: string,
-    conn_uuid: string,
+    conn_id: string,
     device: v0_shared_device,
     mark_2fa_verified: boolean,
 ) {
@@ -44,15 +44,15 @@ async function complete_v0_login(
 
     // Disconnect an exiting connection
     for (const existing of [...server.connections]) {
-        if (existing !== socket && existing.conn_uuid === conn_uuid) {
+        if (existing !== socket && existing.conn_id === conn_id) {
             existing.close(3001, 'Logged in elsewhere');
         }
     }
 
     const now = Date.now();
-    const existing_trust = await server.storage.getDeviceTrust(conn_uuid);
+    const existing_trust = await server.storage.getDeviceTrust(conn_id);
     await server.storage.updateDeviceTrust({
-        conn_uuid,
+        conn_uuid: conn_id,
         user_id: user.id,
         device,
         trusted_at: existing_trust ? existing_trust.trusted_at : now,
@@ -65,7 +65,7 @@ async function complete_v0_login(
     socket.protocol_version = protocol;
     socket.name = user.name;
     socket.id = user.id;
-    socket.conn_uuid = conn_uuid;
+    socket.conn_id = conn_id;
     socket.device = device;
     socket.pending_2fa_login = null;
 
@@ -87,11 +87,11 @@ export const protocolv0 = {
             case 'signup':
                 {
                     /* Ensure we don't already have a user using this UUID */
-                    const existing_trust = await server.storage.getDeviceTrust(packet.conn_uuid);
+                    const existing_trust = await server.storage.getDeviceTrust(packet.conn_id);
                     if (existing_trust !== null) {
                         server.sendTo(socket, {
                             type: 'login_challenge',
-                            reason: 'retry_new_conn_uuid',
+                            reason: 'retry_new_conn_id',
                             message: 'Connection UUID is already in use',
                         });
                         return;
@@ -144,7 +144,7 @@ export const protocolv0 = {
 
                     const now = Date.now();
                     await server.storage.updateDeviceTrust({
-                        conn_uuid: packet.conn_uuid,
+                        conn_uuid: packet.conn_id,
                         user_id: user_uuid,
                         device: packet.device,
                         trusted_at: now,
@@ -180,14 +180,14 @@ export const protocolv0 = {
                     return;
                 }
 
-                const existing_trust = await server.storage.getDeviceTrust(packet.conn_uuid);
+                const existing_trust = await server.storage.getDeviceTrust(packet.conn_id);
                 if (
                     existing_trust !== null &&
                     (existing_trust.user_id !== user.id || !devices_match(existing_trust.device, packet.device))
                 ) {
                     server.sendTo(socket, {
                         type: 'login_challenge',
-                        reason: 'retry_new_conn_uuid',
+                        reason: 'retry_new_conn_id',
                         message: 'Connection UUID collision or device mismatch',
                     });
                     return;
@@ -201,7 +201,7 @@ export const protocolv0 = {
                     socket.pending_2fa_login = {
                         user_id: user.id,
                         protocol: packet.protocol,
-                        conn_uuid: packet.conn_uuid,
+                        conn_id: packet.conn_id,
                         device: packet.device,
                     };
                     server.sendTo(socket, {
@@ -216,7 +216,7 @@ export const protocolv0 = {
                     socket,
                     user,
                     packet.protocol,
-                    packet.conn_uuid,
+                    packet.conn_id,
                     packet.device,
                     false,
                 );
@@ -260,7 +260,7 @@ export const protocolv0 = {
                     socket,
                     user,
                     pending.protocol,
-                    pending.conn_uuid,
+                    pending.conn_id,
                     pending.device,
                     true,
                 );

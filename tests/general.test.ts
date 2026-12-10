@@ -39,7 +39,7 @@ describe('webserver works', () => {
             plugins: [],
             test_mode: true,
         };
-        rebuttal = await create_rebuttal(config);
+        rebuttal = await create_rebuttal(config, './config.json');
         // Don't save storage to disk for tests.
     });
 

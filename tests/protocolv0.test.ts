@@ -1,72 +1,39 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-unsafe-return */
-import { type rebuttal } from '../types.ts';
-import { create_rebuttal } from '../server.ts';
 import iconv_lite from 'iconv-lite';
 iconv_lite.encodingExists('foo');
 import { event, priority } from '../events.ts';
-import assert from 'assert';
 import { v4 as uuidv4 } from 'uuid';
 import { generate_totp_code } from '../totp.ts';
 import type { v0_shared_device } from '../protocol/iface/v0/shared.iface.ts';
-import { connect_test_ws } from './typed_server.ts';
+import {
+    connect_test_ws,
+    create_test_fixture,
+    type test_fixture,
+} from './typed_server.ts';
 import type { any_cts_packet } from '../protocol/iface/all.iface.ts';
 
 describe('protocol v0', () => {
-    const admin_password = 'IHaveThisAmazingAdminPasswordForTesting';
     const device1 = {
         os: 'Linux',
         client: 'RebuttalTest',
         type: 'desktop',
     } satisfies v0_shared_device;
-    const device2 = {
-        os: "NotLinux",
-        client: "RebuttalTest",
-        type: "desktop"
-    } satisfies v0_shared_device;
-    let rebuttal: rebuttal | null = null;
+    let fx!: test_fixture;
+    let rebuttal!: test_fixture['rebuttal'];
+    let admin_password = '';
 
-    beforeAll(async () => {
-        const config = {
-            storage: 'json',
-            port: 9000,
-            servername: 'testing server',
-            serverimg: 'img/server.png',
-            gravatarfallback: 'monsterid',
-            infinitesignup: 'user',
-            plugins: [],
-            test_mode: true,
-        };
-        rebuttal = await create_rebuttal(config);
-
-        // Don't save storage to disk for tests.
-        await rebuttal?.storage.generateSignUp(
-            'user',
-            '00000000-0000-0000-0000-000000000000',
-        );
-        await rebuttal?.storage.generateSignUp(
-            'admin',
-            '11111111-1111-1111-1111-111111111111',
-        );
-        await rebuttal?.storage.createAccount({
-            id: '00000000-0000-1111-0000-000000000000',
-            name: 'testadmin',
-            email: 'test.admin@example.com',
-            password_hash: "",
-            group: 'admin',
-        }, admin_password);
-    });
-    beforeEach((done) => {
-        rebuttal?.listen(0, 'localhost', done);
+    beforeEach(async () => {
+        fx = await create_test_fixture();
+        rebuttal = fx.rebuttal;
+        admin_password = fx.admin_password;
     });
 
-    afterEach((done) => {
-        rebuttal?.close(done);
+    afterEach(async () => {
+        await fx.teardown();
     });
+
     it('turns away clients using malformed JSON', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
+
         await connect_test_ws(rebuttal.server)
             .expectJson(
                 (reply) =>
@@ -77,7 +44,7 @@ describe('protocol v0', () => {
     });
     it("'login' passes", async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
+        const this_conn_id = uuidv4();
 
         await connect_test_ws(rebuttal.server)
             .expectJson(
@@ -89,11 +56,17 @@ describe('protocol v0', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
-                conn_uuid: uuidv4(),
+                conn_id: this_conn_id,
                 device: device1,
             })
             .expectJson(
-                (reply) => reply.type === 'login' && reply.success == true,
+                (reply) =>
+                    reply.type === 'login' &&
+                    reply.success === true &&
+                    reply.user_id === fx.admin_user.id &&
+                    reply.conn_id === this_conn_id &&
+                    typeof reply.peer_id === 'string' &&
+                    reply.peer_id.length > 0,
             )
             .close()
             .expectClosed();
@@ -101,10 +74,8 @@ describe('protocol v0', () => {
 
     it("'login' fails with bad login", async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
-
             .expectJson(
                 (reply) =>
                     reply.type === 'connect' && reply.protocols.includes('v1'),
@@ -114,7 +85,7 @@ describe('protocol v0', () => {
                 email: 'someone@example.com',
                 password: 'iforgor9999',
                 protocol: 'v1',
-                conn_uuid: uuidv4(),
+                conn_id: uuidv4(),
                 device: device1,
             })
             .expectJson(
@@ -122,13 +93,11 @@ describe('protocol v0', () => {
                     reply.type === 'error' &&
                     reply.message === 'Permission denied',
             )
-            .close()
             .expectClosed();
     });
 
     it("attempting 'create room' from protocol v1 without switching", async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
 
@@ -148,7 +117,6 @@ describe('protocol v0', () => {
 
     it("'signup' works", async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
 
@@ -162,7 +130,7 @@ describe('protocol v0', () => {
                 email: 'someone@example.com',
                 user_name: 'UserName',
                 sign_up: '00000000-0000-0000-0000-000000000000',
-                conn_uuid: uuidv4(),
+                conn_id: uuidv4(),
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'refresh_now')
@@ -172,7 +140,6 @@ describe('protocol v0', () => {
 
     it("'signup' fails with bad signup", async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
 
@@ -186,18 +153,16 @@ describe('protocol v0', () => {
                 email: 'someone@example.com',
                 user_name: 'LetMeIn',
                 sign_up: 'thisisnotavalidsignup',
-                conn_uuid: uuidv4(),
+                conn_id: uuidv4(),
                 device: device1
             })
             .expectJson((reply) => reply.type === 'error')
-            .close()
             .expectClosed();
     });
 
     it("'signup' followed by 'login' works", async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
-        const this_conn_uuid = uuidv4();
+        const this_conn_id = uuidv4();
         await connect_test_ws(rebuttal.server)
 
             .expectJson(
@@ -210,7 +175,7 @@ describe('protocol v0', () => {
                 email: 'admin@example.com',
                 user_name: 'AdminUserName',
                 sign_up: '11111111-1111-1111-1111-111111111111',
-                conn_uuid: this_conn_uuid,
+                conn_id: this_conn_id,
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'refresh_now')
@@ -219,7 +184,7 @@ describe('protocol v0', () => {
                 password: 'icanhasbetterpassword',
                 email: 'admin@example.com',
                 protocol: 'v1',
-                conn_uuid: this_conn_uuid,
+                conn_id: this_conn_id,
                 device: device1,
             })
             .expectJson(
@@ -231,8 +196,7 @@ describe('protocol v0', () => {
 
     it('infinite signup', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
-        const inf_conn_uuid = uuidv4();
+        const inf_conn_id = uuidv4();
         await connect_test_ws(rebuttal.server)
 
             .expectJson(
@@ -245,7 +209,7 @@ describe('protocol v0', () => {
                 email: 'infinite@example.com',
                 user_name: 'AdminUserName',
                 sign_up: 'sign_up',
-                conn_uuid: inf_conn_uuid,
+                conn_id: inf_conn_id,
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'refresh_now')
@@ -254,7 +218,7 @@ describe('protocol v0', () => {
                 password: 'icanhasbetterpassword',
                 email: 'infinite@example.com',
                 protocol: 'v1',
-                conn_uuid: inf_conn_uuid,
+                conn_id: inf_conn_id,
                 device: device1,
             })
             .expectJson(
@@ -265,7 +229,6 @@ describe('protocol v0', () => {
     });
     it('signup fails without enough information', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
 
@@ -279,16 +242,14 @@ describe('protocol v0', () => {
                 email: 'admin@example.com',
                 user_name: 'AdminUserName',
                 sign_up: 'sign_up',
-                conn_uuid: uuidv4(),
+                conn_id: uuidv4(),
                 device: device1,
             } as unknown as any_cts_packet)
             .expectJson((reply) => reply.type === 'error')
-            .close()
             .expectClosed();
     });
     it('login with unknown protocol fails', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
 
@@ -301,17 +262,15 @@ describe('protocol v0', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'udp over https',
-                conn_uuid: uuidv4(),
+                conn_id: uuidv4(),
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'error')
-            .close()
             .expectClosed();
     });
 
     it('login with attempt to remain on protocol v0 fails', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
 
@@ -324,17 +283,15 @@ describe('protocol v0', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v0',
-                conn_uuid: uuidv4(),
+                conn_id: uuidv4(),
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'error')
-            .close()
             .expectClosed();
     });
-    it('disconnects older socket when logging in with same user, conn_uuid, and device', async () => {
+    it('disconnects older socket when logging in with same user, conn_id, and device', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
-        const session_conn_uuid = uuidv4();
+        const session_conn_id = uuidv4();
         const first_socket = connect_test_ws(rebuttal.server)
 
             .expectJson((reply) => reply.type === 'connect')
@@ -343,7 +300,7 @@ describe('protocol v0', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
-                conn_uuid: session_conn_uuid,
+                conn_id: session_conn_id,
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'login' && reply.success == true);
@@ -357,7 +314,7 @@ describe('protocol v0', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
-                conn_uuid: session_conn_uuid,
+                conn_id: session_conn_id,
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
@@ -367,7 +324,6 @@ describe('protocol v0', () => {
     });
     it('rejects unsolicited login_two_factor without prior challenge', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
 
@@ -381,7 +337,6 @@ describe('protocol v0', () => {
     });
     it('rejects invalid 2FA code with error and disconnect', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
         const twofa_secret = 'JBSWY3DPEHPK3PXP';
 
         await rebuttal.storage.createAccount({
@@ -401,7 +356,7 @@ describe('protocol v0', () => {
                 email: 'twofa.badcode@example.com',
                 password: 'TwoFactorTestPass123',
                 protocol: 'v1',
-                conn_uuid: uuidv4(),
+                conn_id: uuidv4(),
                 device: device1,
             })
             .expectJson(
@@ -416,10 +371,9 @@ describe('protocol v0', () => {
             .expectJson((reply) => reply.type === 'error')
             .expectClosed();
     });
-    it('challenges with retry_new_conn_uuid when another user reuses conn_uuid on same device', async () => {
+    it('challenges with retry_new_conn_id when another user reuses conn_id on same device', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
-        const shared_conn_uuid = uuidv4();
+        const shared_conn_id = uuidv4();
 
         await rebuttal.storage.createAccount({
             id: uuidv4(),
@@ -436,7 +390,7 @@ describe('protocol v0', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
-                conn_uuid: shared_conn_uuid,
+                conn_id: shared_conn_id,
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
@@ -450,23 +404,22 @@ describe('protocol v0', () => {
                 email: 'other.user@example.com',
                 password: 'OtherUserPass123',
                 protocol: 'v1',
-                conn_uuid: shared_conn_uuid,
+                conn_id: shared_conn_id,
                 device: device1,
             })
             .expectJson(
                 (reply) =>
                     reply.type === 'login_challenge' &&
-                    reply.reason === 'retry_new_conn_uuid',
+                    reply.reason === 'retry_new_conn_id',
             )
             .close()
             .expectClosed();
     });
     it('enforces 2FA challenge and caches trusted device after login_two_factor', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
         const twofa_secret = 'JBSWY3DPEHPK3PXP';
-        const trusted_conn_uuid = uuidv4();
-        const untrusted_conn_uuid = uuidv4();
+        const trusted_conn_id = uuidv4();
+        const untrusted_conn_id = uuidv4();
         await rebuttal.storage.createAccount({
             id: uuidv4(),
             name: 'twofa_tester',
@@ -483,7 +436,7 @@ describe('protocol v0', () => {
                 email: 'twofa@example.com',
                 password: 'TwoFactorTestPass123',
                 protocol: 'v1',
-                conn_uuid: trusted_conn_uuid,
+                conn_id: trusted_conn_id,
                 device: device1,
             })
             .expectJson(
@@ -506,7 +459,7 @@ describe('protocol v0', () => {
                 email: 'twofa@example.com',
                 password: 'TwoFactorTestPass123',
                 protocol: 'v1',
-                conn_uuid: trusted_conn_uuid,
+                conn_id: trusted_conn_id,
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
@@ -520,7 +473,7 @@ describe('protocol v0', () => {
                 email: 'twofa@example.com',
                 password: 'TwoFactorTestPass123',
                 protocol: 'v1',
-                conn_uuid: untrusted_conn_uuid,
+                conn_id: untrusted_conn_id,
                 device: device1,
             })
             .expectJson(
@@ -531,56 +484,10 @@ describe('protocol v0', () => {
             .close()
             .expectClosed();
     });
-    it('rejects login when conn_uuid is bound to a different device', async () => {
+    it('challenges with retry_new_conn_id on collision or device mismatch', async () => {
         expect.assertions(0);
-        assert(rebuttal !== null);
-        const bound_conn_uuid = uuidv4();
-        await connect_test_ws(rebuttal.server)
-
-            .expectJson(
-                (reply) =>
-                    reply.type === 'connect' && reply.protocols.includes('v1'),
-            )
-            .sendJson({
-                type: 'login',
-                email: 'test.admin@example.com',
-                password: admin_password,
-                protocol: 'v1',
-                conn_uuid: bound_conn_uuid,
-                device: device1,
-            })
-            .expectJson(
-                (reply) => reply.type === 'login' && reply.success == true,
-            )
-            .close()
-            .expectClosed();
-        await connect_test_ws(rebuttal.server)
-
-            .expectJson(
-                (reply) =>
-                    reply.type === 'connect' && reply.protocols.includes('v1'),
-            )
-            .sendJson({
-                type: 'login',
-                email: 'test.admin@example.com',
-                password: admin_password,
-                protocol: 'v1',
-                conn_uuid: bound_conn_uuid,
-                device: device2,
-            })
-            .expectJson(
-                (reply) =>
-                    reply.type === 'login_challenge' &&
-                    reply.reason === 'retry_new_conn_uuid',
-            )
-            .close()
-            .expectClosed();
-    });
-    it('challenges with retry_new_conn_uuid on collision or device mismatch', async () => {
-        expect.assertions(0);
-        assert(rebuttal !== null);
-        const shared_conn_uuid = uuidv4();
-        const fresh_conn_uuid = uuidv4();
+        const shared_conn_id = uuidv4();
+        const fresh_conn_id = uuidv4();
         await connect_test_ws(rebuttal.server)
 
             .expectJson((reply) => reply.type === 'connect')
@@ -589,7 +496,7 @@ describe('protocol v0', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
-                conn_uuid: shared_conn_uuid,
+                conn_id: shared_conn_id,
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
@@ -603,20 +510,20 @@ describe('protocol v0', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
-                conn_uuid: shared_conn_uuid,
+                conn_id: shared_conn_id,
                 device: { os: 'Windows', client: 'OtherClient', type: 'desktop' },
             })
             .expectJson(
                 (reply) =>
                     reply.type === 'login_challenge' &&
-                    reply.reason === 'retry_new_conn_uuid',
+                    reply.reason === 'retry_new_conn_id',
             )
             .sendJson({
                 type: 'login',
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
-                conn_uuid: fresh_conn_uuid,
+                conn_id: fresh_conn_id,
                 device: { os: 'Windows', client: 'OtherClient', type: 'desktop' },
             })
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
@@ -628,7 +535,6 @@ describe('protocol v0', () => {
         event.listen('usercreate', priority.EARLY, (e) => {
             e.cancelled = true;
         });
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
 
@@ -642,11 +548,10 @@ describe('protocol v0', () => {
                 email: 'admin@example.com',
                 user_name: 'AdminUserName',
                 sign_up: 'sign_up',
-                conn_uuid: uuidv4(),
+                conn_id: uuidv4(),
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'error')
-            .close()
             .expectClosed();
     });
 
@@ -655,7 +560,6 @@ describe('protocol v0', () => {
         event.listen('userauth', priority.EARLY, (e) => {
             e.cancelled = true;
         });
-        assert(rebuttal !== null);
 
         await connect_test_ws(rebuttal.server)
 
@@ -668,11 +572,10 @@ describe('protocol v0', () => {
                 email: 'test.admin@example.com',
                 password: admin_password,
                 protocol: 'v1',
-                conn_uuid: uuidv4(),
+                conn_id: uuidv4(),
                 device: device1,
             })
             .expectJson((reply) => reply.type === 'error')
-            .close()
             .expectClosed();
     });
 });

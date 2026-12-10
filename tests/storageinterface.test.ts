@@ -22,7 +22,7 @@ if (process.env.TEST_MYSQL) {
 
 describe.each(backends_to_test)('storage handles data', (sname, storage_promise) => {
     it('Storage ' + sname + ' holds user data correctly', async () => {
-        expect.assertions(8);
+        expect.assertions(10);
         const storage = create_storage_guard(await storage_promise(), {
             storage: 'json',
             plugins: []
@@ -31,9 +31,10 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
 
         const user_uuid = uuidv4();
         const user_uuid2 = uuidv4();
+        const user_uuid3 = uuidv4();
         const password: string = uuidv4();
 
-        // Create user
+        // Create users
         await storage.createAccount({
             id: user_uuid,
             name: 'test',
@@ -47,6 +48,14 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
             name: 'toast',
             password_hash: "",
             email: 'toast@example.com',
+            group: 'user',
+        }, password);
+
+        await storage.createAccount({
+            id: user_uuid3,
+            name: 'third',
+            password_hash: '',
+            email: 'third@example.com',
             group: 'user',
         }, password);
 
@@ -71,12 +80,19 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         expect(returned_user).toHaveProperty('name', 'test');
         expect(returned_user).toHaveProperty('id', user_uuid);
 
-        // Delete user
+        // Delete first user and ensure subsequent users remain intact and deleted user cannot log in
         await storage.removeAccount(user_uuid);
         expect(await storage.getAccountByID(user_uuid)).toBeNull();
+        expect(
+            await storage.getAccountByLogin('testuser@example.com', password),
+        ).toBeNull();
         expect(await storage.getAccountByID(user_uuid2)).toHaveProperty(
             'name',
             'toast',
+        );
+        expect(await storage.getAccountByID(user_uuid3)).toHaveProperty(
+            'name',
+            'third',
         );
         expect(await storage.getAllAccounts()).toMatchObject([
             {
@@ -84,6 +100,14 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
                 group: 'user',
                 id: user_uuid2,
                 name: 'toast',
+                // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+                password_hash: expect.anything(),
+            },
+            {
+                email: 'third@example.com',
+                group: 'user',
+                id: user_uuid3,
+                name: 'third',
                 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
                 password_hash: expect.anything(),
             },

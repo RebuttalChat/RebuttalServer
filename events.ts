@@ -79,6 +79,7 @@ export const event = {
         this.listeners[event_name][priority.MONITOR] = [];
     },
     init: function () {
+        this.listeners = {} satisfies Listeners;
         this.register('serverprep');
         this.register('serverstart');
         this.register('serverstop');
