@@ -50,6 +50,16 @@ jobs:
                   cmd: build
                   dir: 'webapp'
 
+            - name: Yarn Build protocol
+              uses: borales/actions-yarn@v4
+              with:
+                  cmd: run build-protocol-iface
+
+            - name: Yarn Build storage
+              uses: borales/actions-yarn@v4
+              with:
+                  cmd: run build-storage-iface
+
             - name: Yarn install
               uses: borales/actions-yarn@v4
               with:
