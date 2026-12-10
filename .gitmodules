@@ -2,6 +2,6 @@
 	path = protocol
 	url = git@github.com:RebuttalChat/RebuttalProtocol.git
 [submodule "RebuttalWebapp"]
-	path = RebuttalWebapp
+	path = webapp
 	url = git@github.com:RebuttalChat/RebuttalWebapp.git
 	branch = refactor
