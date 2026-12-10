@@ -16,11 +16,16 @@ jobs:
               with:
                   submodules: 'true'
 
-            - uses: actions/checkout@v3
-              with:
-                  repository: 'RebuttalChat/RebuttalWebapp'
-                  path: 'webapp'
-                  submodules: 'true'
+            - name: Verify protocol submodule parity
+              run: |
+                  server_proto=$(git -C protocol rev-parse HEAD)
+                  webapp_proto=$(git -C webapp/protocol rev-parse HEAD)
+                  echo "Server protocol: $server_proto"
+                  echo "Webapp protocol: $webapp_proto"
+                  if [ "$server_proto" != "$webapp_proto" ]; then
+                    echo "::error::protocol mismatch"
+                    exit 1
+                  fi
 
             - name: Setup Node
               uses: actions/setup-node@v3

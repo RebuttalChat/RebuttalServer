@@ -27,8 +27,64 @@ import protocolv1 from './handler/v1/p.ts';
 
 export async function create_rebuttal(config: config, config_path: string) {
     const app = express();
+    app.use((req, res, next) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Frame-Options', 'DENY');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+
+        if (req.path.startsWith('/uploads')) {
+            res.setHeader(
+                'Content-Security-Policy',
+                "default-src 'none'; sandbox;",
+            );
+            res.setHeader('Content-Disposition', 'attachment');
+        } else {
+            const external = rebuttal.getExternalUrl();
+            const script_src = external
+                ? `script-src ${external}/js/ ${external}/invite/`
+                : "script-src 'self'";
+            const gravatar_origins = rebuttal.config.gravatarfallback
+                ? ' https://gravatar.com https://*.gravatar.com'
+                : '';
+
+            res.setHeader(
+                'Content-Security-Policy',
+                [
+                    "default-src 'self'",
+                    script_src,
+                    "style-src 'self' 'unsafe-inline'",
+                    `img-src 'self' data: blob:${gravatar_origins}`,
+                    "media-src 'self' blob:",
+                    "connect-src 'self' ws: wss:",
+                    "font-src 'self'",
+                    "frame-src 'none'",
+                    "object-src 'none'",
+                    "base-uri 'self'",
+                    "frame-ancestors 'none'",
+                ].join('; '),
+            );
+        }
+        next();
+    });
+
+
     app.use('/invite', express.static('invite'));
-    app.use('/uploads', express.static('./uploads'));
+    app.use(
+        '/uploads',
+        express.static('./uploads', {
+            dotfiles: 'deny',
+            index: false,
+            setHeaders: (res) => {
+                res.setHeader('X-Content-Type-Options', 'nosniff');
+                res.setHeader(
+                    'Content-Security-Policy',
+                    "default-src 'none'; sandbox;",
+                );
+                res.setHeader('Content-Disposition', 'attachment');
+            },
+        }),
+    );
+
     const plugins: pluginInterface[] = [];
     let storage = null;
     if (config.test_mode) {
