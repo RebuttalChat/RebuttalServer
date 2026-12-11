@@ -28,5 +28,6 @@ COPY plugin/ ./plugin
 COPY handler/ ./handler
 COPY invite/ ./invite
 EXPOSE 9000
+RUN mkdir -p /app/uploads && chown -R node:node /app
 USER node
 CMD ["node", "index.ts"]
