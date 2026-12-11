@@ -28,4 +28,5 @@ COPY plugin/ ./plugin
 COPY handler/ ./handler
 COPY invite/ ./invite
 EXPOSE 9000
+USER node
 CMD ["node", "index.ts"]
