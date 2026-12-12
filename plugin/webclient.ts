@@ -7,7 +7,7 @@ import fs from 'fs';
 import express from 'express';
 
 import { type pluginInterface } from './interface.ts';
-import { type rebuttal } from '../server.ts';
+import { type rebuttal } from '../types.ts';
 
 export const webclientplugin: pluginInterface = {
     plugin_name: 'webclient',

@@ -3,10 +3,12 @@
 
 import {
     type AccountStorage,
+    type DeviceTrustStorage,
     type pluginData,
 } from './types.ts';
 import Sqlite, { type Database } from 'better-sqlite3';
-import { type v1_shared_message_real } from '../protocols/iface/v1/shared.iface.ts';
+import { type v0_shared_device_type } from '../protocol/iface/v0/shared.iface.ts';
+import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { type StorageInterface } from './interface.ts';
 
 /* Minor differences exist */
@@ -37,6 +39,47 @@ interface sqlite_user {
     avatar: string | null,
     groupid: string,
     hidden: number,
+    two_factor_secret: string | null,
+}
+
+interface sqlite_device_trust {
+    conn_uuid: string;
+    user_id: string;
+    device_os: string;
+    device_client: string;
+    device_type: string;
+    trusted_at: number;
+    last_seen: number;
+    last_full_2fa_at: number;
+}
+
+function sqldevice_to_device(row: sqlite_device_trust): DeviceTrustStorage {
+    return {
+        conn_uuid: row.conn_uuid,
+        user_id: row.user_id,
+        device: {
+            os: row.device_os,
+            client: row.device_client,
+            // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+            type: row.device_type as v0_shared_device_type,
+        },
+        trusted_at: row.trusted_at,
+        last_seen: row.last_seen,
+        last_full_2fa_at: row.last_full_2fa_at,
+    };
+}
+
+function device_to_sqldevice(rec: DeviceTrustStorage): sqlite_device_trust {
+    return {
+        conn_uuid: rec.conn_uuid,
+        user_id: rec.user_id,
+        device_os: rec.device.os,
+        device_client: rec.device.client,
+        device_type: rec.device.type,
+        trusted_at: rec.trusted_at,
+        last_seen: rec.last_seen,
+        last_full_2fa_at: rec.last_full_2fa_at,
+    };
 }
 
 function sqluser_to_user(in_user: sqlite_user) {
@@ -48,6 +91,7 @@ function sqluser_to_user(in_user: sqlite_user) {
         group: in_user.groupid,
         avatar: (in_user.avatar && in_user.avatar.length > 0) ? in_user.avatar : undefined,
         hidden: in_user.hidden == 1 ? true : false,
+        two_factor_secret: (in_user.two_factor_secret && in_user.two_factor_secret.length > 0) ? in_user.two_factor_secret : undefined,
     };
     return account;
 }
@@ -61,6 +105,7 @@ function user_to_sqluser(in_user: AccountStorage) {
         groupid: in_user.group,
         avatar: (in_user.avatar && in_user.avatar.length > 0) ? in_user.avatar : null,
         hidden: in_user.hidden ? 1 : 0,
+        two_factor_secret: (in_user.two_factor_secret && in_user.two_factor_secret.length > 0) ? in_user.two_factor_secret : null,
     }
     return account;
 }
@@ -69,18 +114,18 @@ function sqlmessage_to_message(in_msg: sqlite_message) {
 
     const tags: unknown = JSON.parse(in_msg.tags ? in_msg.tags : "[]");
     const message: v1_shared_message_real = {
-        roomid: in_msg.roomid,
+        room_id: in_msg.roomid,
         idx: in_msg.idx,
         text: in_msg.text ? in_msg.text : "",
         img: in_msg.img,
         url: in_msg.url,
         height: null,
         width: null,
-        userid: in_msg.userid,
+        user_id: in_msg.userid,
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
         tags: tags as string[],
         type: in_msg.type,
-        username: in_msg.username ? in_msg.username : ""
+        user_name: in_msg.username ? in_msg.username : ""
     }
     return message;
 }
@@ -92,11 +137,11 @@ function message_to_sqlmessage(in_msg: v1_shared_message_real) {
     }
     const message: sqlite_message = {
         idx: in_msg.idx,
-        roomid: in_msg.roomid,
+        roomid: in_msg.room_id,
         text: in_msg.text,
         url: in_msg.url,
-        userid: in_msg.userid,
-        username: in_msg.username,
+        userid: in_msg.user_id,
+        username: in_msg.user_name,
         type: in_msg.type,
         tags,
         img: in_msg.img,
@@ -109,8 +154,48 @@ type SqliteStorageInterface = StorageInterface & {
     file_name: string;
 };
 
+const sqlite_migrations: Array<{ version: number; up: (db: Database) => void }> = [
+    {
+        version: 1,
+        up: (db) => {
+            db.exec('CREATE TABLE IF NOT EXISTS user (id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, passwordhash TEXT NOT NULL, avatar TEXT, groupid TEXT NOT NULL, hidden INTEGER NOT NULL)');
+            db.exec('CREATE TABLE IF NOT EXISTS room (id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL)');
+            db.exec('CREATE TABLE IF NOT EXISTS messages (idx INTEGER NOT NULL, roomid TEXT NOT NULL, text TEXT, url TEXT, userid TEXT, username TEXT, type TEXT, tags TEXT, img TEXT)');
+            db.exec('CREATE TABLE IF NOT EXISTS permission (perm TEXT NOT NULL, groupid TEXT NOT NULL)');
+            db.exec('CREATE TABLE IF NOT EXISTS signup (groupid TEXT NOT NULL, id TEXT NOT NULL UNIQUE)');
+            db.exec('CREATE TABLE IF NOT EXISTS plugin (plugin_name TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (plugin_name, key))');
+        },
+    },
+    {
+        version: 2,
+        up: (db) => {
+            db.exec('ALTER TABLE user ADD COLUMN two_factor_secret TEXT');
+            db.exec('CREATE TABLE IF NOT EXISTS device_trust (conn_uuid TEXT PRIMARY KEY, user_id TEXT NOT NULL, device_os TEXT NOT NULL, device_client TEXT NOT NULL, device_type TEXT NOT NULL, trusted_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, last_full_2fa_at INTEGER NOT NULL)');
+        },
+    },
+];
+
+function run_sqlite_migrations(db: Database) {
+    db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
+    const row = db.prepare<object, { current: number }>('SELECT COALESCE(MAX(version), 0) AS current FROM schema_migrations').get({});
+    const current = row ? row.current : 0;
+    const insert_version = db.prepare<{ version: number; applied_at: number }, void>(
+        'INSERT INTO schema_migrations (version, applied_at) VALUES (@version, @applied_at)',
+    );
+    for (const migration of sqlite_migrations) {
+        if (migration.version > current) {
+            db.transaction(() => {
+                migration.up(db);
+                insert_version.run({ version: migration.version, applied_at: Date.now() });
+            })();
+        }
+    }
+}
+
 export async function sqlitestorage(file_name: string) {
     const db = Sqlite(file_name);
+    run_sqlite_migrations(db);
+
     db.exec(
         'CREATE TABLE IF NOT EXISTS user (id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, passwordhash TEXT NOT NULL,avatar TEXT,groupid TEXT NOT NULL,hidden INTEGER NOT NULL)',
     );
@@ -133,21 +218,39 @@ export async function sqlitestorage(file_name: string) {
         'SELECT name, type, id, position FROM room WHERE id = @id',
     );
     const stmt_get_account_by_login: Sqlite.Statement<{ email: string }, sqlite_user> = db.prepare(
-        'SELECT id, name, email, passwordhash, avatar, groupid, hidden FROM user WHERE email = @email',
+        'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret FROM user WHERE email = @email',
     );
     const stmt_get_account_by_id: Sqlite.Statement<{ id: string }, sqlite_user> = db.prepare(
-        'SELECT id, name, email, passwordhash, avatar, groupid, hidden FROM user WHERE id = @id',
+        'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret FROM user WHERE id = @id',
     );
     const stmt_get_all_rooms: Sqlite.Statement<object, sqlite_room> = db.prepare('SELECT id, name, type, position FROM room');
-    const stmt_get_all_accounts: Sqlite.Statement<object, sqlite_user> = db.prepare('SELECT id, name, email, passwordhash, avatar, groupid, hidden FROM user');
-    const stmt_create_account: Sqlite.Statement<sqlite_user, void> = db.prepare(
-        'INSERT INTO user (id,name,email,passwordhash,avatar,groupid,hidden) VALUES (@id, @name, @email, @passwordhash, @avatar, @groupid, @hidden)',
+    const stmt_get_all_accounts: Sqlite.Statement<object, sqlite_user> = db.prepare('SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret FROM user');
+    const stmt_create_account: Sqlite.Statement<sqlite_user, void> = db.prepare('INSERT INTO user' +
+        '( id,  name,  email,  passwordhash,  avatar,  groupid,  hidden,  two_factor_secret) VALUES ' +
+        '(@id, @name, @email, @passwordhash, @avatar, @groupid, @hidden, @two_factor_secret)',
     );
     const stmt_create_room: Sqlite.Statement<sqlite_room, void> = db.prepare(
-        'INSERT INTO room (id,name,type, position) VALUES (@id, @name, @type, @position)',
+        'INSERT INTO room ' +
+        '( id,  name,  type,  position) VALUES ' +
+        '(@id, @name, @type, @position)',
     );
     const stmt_update_account: Sqlite.Statement<sqlite_user, void> = db.prepare(
-        'UPDATE user SET name = @name, avatar = @avatar, groupid = @groupid, hidden = @hidden, passwordhash = @passwordhash WHERE id = @id ',
+        'UPDATE user SET name = @name, avatar = @avatar, groupid = @groupid, hidden = @hidden, passwordhash = @passwordhash, two_factor_secret = @two_factor_secret WHERE id = @id ',
+    );
+    const stmt_get_device_trust: Sqlite.Statement<{ conn_uuid: string }, sqlite_device_trust> = db.prepare(
+        'SELECT conn_uuid, user_id, device_os, device_client, device_type, trusted_at, last_seen, last_full_2fa_at FROM device_trust WHERE conn_uuid = @conn_uuid',
+    );
+    const stmt_get_devices_for_user: Sqlite.Statement<{ user_id: string }, sqlite_device_trust> = db.prepare(
+        'SELECT conn_uuid, user_id, device_os, device_client, device_type, trusted_at, last_seen, last_full_2fa_at FROM device_trust WHERE user_id = @user_id',
+    );
+    const stmt_update_device_trust: Sqlite.Statement<sqlite_device_trust, void> = db.prepare(
+        'INSERT INTO device_trust (conn_uuid, user_id, device_os, device_client, device_type, trusted_at, last_seen, last_full_2fa_at) VALUES (@conn_uuid, @user_id, @device_os, @device_client, @device_type, @trusted_at, @last_seen, @last_full_2fa_at) ON CONFLICT(conn_uuid) DO UPDATE SET user_id = @user_id, device_os = @device_os, device_client = @device_client, device_type = @device_type, trusted_at = @trusted_at, last_seen = @last_seen, last_full_2fa_at = @last_full_2fa_at',
+    );
+    const stmt_remove_device_trust: Sqlite.Statement<{ conn_uuid: string }, void> = db.prepare(
+        'DELETE FROM device_trust WHERE conn_uuid = @conn_uuid',
+    );
+    const stmt_remove_devices_for_user: Sqlite.Statement<{ user_id: string }, void> = db.prepare(
+        'DELETE FROM device_trust WHERE user_id = @user_id',
     );
     const stmt_update_room: Sqlite.Statement<sqlite_room, void> = db.prepare(
         'UPDATE room SET name = @name, type = @type WHERE id = @id',
@@ -281,6 +384,24 @@ export async function sqlitestorage(file_name: string) {
 
         removeAccount: async function (userid) {
             stmt_remove_account.run({ id: userid });
+            stmt_remove_devices_for_user.run({ user_id: userid });
+        },
+
+        getDeviceTrust: async function (conn_uuid) {
+            const row = stmt_get_device_trust.get({ conn_uuid });
+            return row ? sqldevice_to_device(row) : null;
+        },
+
+        getDevicesForUser: async function (user_id) {
+            return stmt_get_devices_for_user.all({ user_id }).map(sqldevice_to_device);
+        },
+
+        updateDeviceTrust: async function (record) {
+            stmt_update_device_trust.run(device_to_sqldevice(record));
+        },
+
+        removeDeviceTrust: async function (conn_uuid) {
+            stmt_remove_device_trust.run({ conn_uuid });
         },
 
         removeRoom: async function (roomid) {

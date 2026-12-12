@@ -1,13 +1,11 @@
 import express from 'express';
-import { WebSocket, WebSocketServer } from 'ws';
+import { WebSocketServer } from 'ws';
 import https from 'https';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 
 import { event, priority, type Event } from './events.ts';
-import { protocolv0 } from './handler/v0/p.ts';
-import { protocolv1 } from './handler/v1/p.ts';
 
 import { create_storage_guard } from './storage/guard.ts';
 import { jsonstorage } from './storage/json.ts';
@@ -18,107 +16,73 @@ import {
     type PermissionsStorage,
     type AccountStorage,
 } from './storage/types.ts';
-import { type StorageInterface } from './storage/interface.ts';
 import { env } from 'process';
 import { v4 as uuidv4 } from 'uuid';
-import { type v1_shared_room, type v1_shared_user, type UserUUID, type RoomUUID, type v1_shared_custom_window } from './protocols/iface/v1/shared.iface.ts';
-import { type any_stc_packet } from './protocols/iface/all.iface.ts';
-import { checker } from './protocols/checker.ts';
+import type { v1_shared_room, v1_shared_user, UserUUID, RoomUUID, v1_shared_custom_window, ConnUUID, v1_shared_device_metadata, PeerUUID, v1_shared_room_type } from './protocol/iface/v1/shared.iface.ts';
+import { type any_stc_packet } from './protocol/iface/all.iface.ts';
+import { checker } from './protocol/checker.ts';
+import { type contextMenu, type rebuttalSocket, type config, type rebuttalInternal } from './types.ts';
+import protocolv0 from './handler/v0/p.ts';
+import protocolv1 from './handler/v1/p.ts';
 
-export interface config {
-    storage: string;
-    plugins: string[];
-    certpath?: string;
-    keypath?: string;
-    port?: number;
-    servername?: string;
-    serverimg?: string;
-    gravatarfallback?: string;
-    infinitesignup?: string;
-    externaldomain?: string | null;
-    externalport?: number | null;
-    test_mode?: boolean;
-}
-
-export interface contextMenu {
-    label: string;
-    permissionRequired: string;
-    option: string;
-}
-
-export interface contextMenus {
-    user: contextMenu[];
-    room: contextMenu[];
-    textroom: contextMenu[];
-    voiceroom: contextMenu[];
-    message: contextMenu[];
-}
-
-export type rebuttalSocket = WebSocket & {
-    protocol_version: string;
-    id: UserUUID | null;
-    currentRoom: RoomUUID | null;
-    livestate: boolean;
-    livelabel: string;
-    name: string;
-    talking: boolean;
-    suppress: boolean;
-};
-
-export interface rebuttal {
-    config: config;
-    storage: StorageInterface;
-    server: https.Server | http.Server;
-    app: typeof express.application;
-    protocols: string[];
-    connections: rebuttalSocket[];
-    port: number;
-    contextmenu: contextMenus;
-    chatdevStates: Map<UserUUID, { video: boolean; audio: boolean }>;
-
-    listen(post: number, hostname: string, fn: () => void): void;
-    close(fn: () => void): void;
-
-    sendTo(ws: rebuttalSocket, msg: any_stc_packet): void;
-    sendToID(id: UserUUID, msg: any_stc_packet): void;
-    sendToAll(wsList: rebuttalSocket[], msg: any_stc_packet, me?: rebuttalSocket | null): void;
-    sendToAllV1(msg: any_stc_packet, me?: rebuttalSocket | null): void;
-    sendToRoom(id: RoomUUID, msg: any_stc_packet): void;
-    sendUpdateUsers(): Promise<void>;
-    sendUpdateRooms(): Promise<void>;
-    sendUpdatesMessages(id: RoomUUID): Promise<void>;
-    disconnectId(id: UserUUID): void;
-
-    isUserConnected(id: UserUUID): boolean;
-    isUserSuppressed(id: UserUUID): boolean;
-    setUserSuppressed(id: UserUUID, suppressed: boolean): void;
-    isUserTalking(id: UserUUID): boolean;
-    setUserTalking(id: UserUUID, talking: boolean): void;
-    setRoom(socket: rebuttalSocket, id: RoomUUID | null): Promise<void>;
-    getGroups(): Promise<PermissionsStorage>;
-    getVoiceSocket(id: UserUUID): rebuttalSocket | undefined;
-    presentCustomWindow(socket: rebuttalSocket, window: v1_shared_custom_window): void;
-    closeCustomWindow(ws: rebuttalSocket, windowid: string): void;
-    getExternalUrl(path?: string): string | null;
-}
-
-export type rebuttalInternal = rebuttal & {
-    wss: WebSocketServer;
-    verbose: boolean,
-    startConnection(ws: rebuttalSocket): void;
-    populateNewConfig(): Promise<void>;
-    init(): void;
-
-    updateUsers(): Promise<v1_shared_user[]>;
-    updateRooms(): Promise<v1_shared_room[]>;
-    getUsersInRoom(id: RoomUUID): v1_shared_user[];
-    getUser(acc: AccountStorage): v1_shared_user;
-};
-
-export async function create_rebuttal(config: config) {
+export async function create_rebuttal(config: config, config_path: string) {
     const app = express();
-    app.use('/invite', express.static('invite'));
-    app.use('/uploads', express.static('./uploads'));
+    app.use((req, res, next) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Frame-Options', 'DENY');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+
+        if (req.path.startsWith('/uploads')) {
+            res.setHeader(
+                'Content-Security-Policy',
+                "default-src 'none'; sandbox;",
+            );
+            res.setHeader('Content-Disposition', 'attachment');
+        } else {
+            const external = rebuttal.getExternalUrl();
+            const script_src = external
+                ? `script-src ${external}/js/ ${external}/invite/`
+                : "script-src 'self'";
+            const gravatar_origins = rebuttal.config.gravatarfallback
+                ? ' https://gravatar.com https://*.gravatar.com'
+                : '';
+
+            res.setHeader(
+                'Content-Security-Policy',
+                [
+                    "default-src 'self'",
+                    script_src,
+                    "style-src 'self' 'unsafe-inline'",
+                    `img-src 'self' data: blob:${gravatar_origins}`,
+                    "media-src 'self' blob:",
+                    "connect-src 'self' ws: wss:",
+                    "font-src 'self'",
+                    "frame-src 'none'",
+                    "object-src 'none'",
+                    "base-uri 'self'",
+                    "frame-ancestors 'none'",
+                ].join('; '),
+            );
+        }
+        next();
+    });
+
+    app.use(
+        '/uploads',
+        express.static('./uploads', {
+            dotfiles: 'deny',
+            index: false,
+            setHeaders: (res) => {
+                res.setHeader('X-Content-Type-Options', 'nosniff');
+                res.setHeader(
+                    'Content-Security-Policy',
+                    "default-src 'none'; sandbox;",
+                );
+                res.setHeader('Content-Disposition', 'attachment');
+            },
+        }),
+    );
+
     const plugins: pluginInterface[] = [];
     let storage = null;
     if (config.test_mode) {
@@ -208,6 +172,12 @@ export async function create_rebuttal(config: config) {
     const rebuttal: rebuttalInternal = {
         verbose,
         config,
+        pending_restart_config: {
+            plugins: [...(config.plugins ?? [])],
+            storage: config.storage,
+            restart_required: false,
+        },
+        config_path,
         storage,
         server,
         app,
@@ -216,12 +186,11 @@ export async function create_rebuttal(config: config) {
         contextmenu: {
             user: new Array<contextMenu>(),
             room: new Array<contextMenu>(),
-            textroom: new Array<contextMenu>(),
-            voiceroom: new Array<contextMenu>(),
+            text_room: new Array<contextMenu>(),
+            voice_room: new Array<contextMenu>(),
             message: new Array<contextMenu>(),
         },
         connections: new Array<rebuttalSocket>(),
-        chatdevStates: new Map<UserUUID, { video: boolean; audio: boolean }>(),
         protocols: ['v1'],
 
         listen: function (port: number, hostname: string, fn: () => void) {
@@ -302,12 +271,15 @@ export async function create_rebuttal(config: config) {
                 // Set all initial values
                 ws.protocol_version = "";
                 ws.id = null;
-                ws.currentRoom = null;
-                ws.livestate = false;
-                ws.livelabel = "";
+                ws.current_room = null;
                 ws.name = "";
-                ws.talking = false;
                 ws.suppress = false;
+                ws.peer_device_state = {
+                    webcam: false,
+                    audio: false,
+                    livestream: null,
+                    talking: false,
+                };
                 rebuttal.startConnection(ws);
             });
 
@@ -326,21 +298,76 @@ export async function create_rebuttal(config: config) {
         },
 
         presentCustomWindow: function (ws: rebuttalSocket, window: v1_shared_custom_window) {
-            this.sendTo(ws, { type: 'presentcustomwindow', window });
+            this.sendTo(ws, { type: 'present_custom_window', window });
         },
 
         disconnectId: function (id: UserUUID) {
-            for (const client of Object.values<rebuttalSocket>(
-                this.connections,
-            )) {
+            for (const client of [...this.connections]) {
                 if (client.id === id) {
-                    this.chatdevStates.delete(client.id);
                     client.close();
                 }
             }
         },
-        closeCustomWindow(ws: rebuttalSocket, windowid: string) {
-            this.sendTo(ws, { type: 'closecustomwindow', windowid });
+
+        disconnectConn: function (conn_uuid: ConnUUID) {
+            for (const client of [...this.connections]) {
+                if (client.conn_id === conn_uuid) {
+                    client.close();
+                }
+            }
+        },
+
+        getPeerSocket: function (peer_id: PeerUUID): rebuttalSocket | undefined {
+            return this.connections.find(
+                (c) => c.protocol_version === 'v1' && c.peer_id === peer_id,
+            );
+        },
+
+        getPeersInRoom: function (roomid: RoomUUID): PeerUUID[] {
+            const peers: PeerUUID[] = [];
+            for (const connection of this.connections) {
+                if (
+                    connection.protocol_version === 'v1' &&
+                    connection.id !== null &&
+                    connection.peer_id !== null &&
+                    connection.current_room === roomid
+                ) {
+                    peers.push(connection.peer_id);
+                }
+            }
+            return peers;
+        },
+
+        sendToPeer: function (peer_id: PeerUUID, message: any_stc_packet): boolean {
+            const target = this.getPeerSocket(peer_id);
+            if (!target) {
+                return false;
+            }
+            this.sendTo(target, message);
+            return true;
+        },
+
+        syncPeerDeviceState: function (socket: rebuttalSocket, target?: rebuttalSocket) {
+            if (!socket.peer_id || !socket.current_room) {
+                return;
+            }
+            const packet: any_stc_packet = {
+                type: 'peer_device_state',
+                peer_id: socket.peer_id,
+                webcam: socket.peer_device_state.webcam,
+                audio: socket.peer_device_state.audio,
+                livestream: socket.peer_device_state.livestream,
+                talking: socket.peer_device_state.talking,
+            };
+            if (target) {
+                this.sendTo(target, packet);
+            } else {
+                this.sendToRoom(socket.current_room, packet, socket);
+            }
+        },
+
+        closeCustomWindow(ws: rebuttalSocket, window_id: string) {
+            this.sendTo(ws, { type: 'close_custom_window', window_id });
         },
 
         sendToID: function (id: UserUUID, message: any_stc_packet) {
@@ -383,11 +410,15 @@ export async function create_rebuttal(config: config) {
             this.sendToAll(v1_clients, message, ownsocket);
         },
 
-        sendToRoom: function (roomid: RoomUUID, message: any_stc_packet) {
+        sendToRoom: function (
+            roomid: RoomUUID,
+            message: any_stc_packet,
+            ownsocket?: rebuttalSocket | null,
+        ) {
             for (const client of Object.values<rebuttalSocket>(
                 this.connections,
             )) {
-                if (client.currentRoom === roomid) {
+                if (client.current_room === roomid && (!ownsocket || client !== ownsocket)) {
                     this.sendTo(client, message);
                 }
             }
@@ -395,8 +426,8 @@ export async function create_rebuttal(config: config) {
 
         sendUpdateUsers: async function () {
             this.sendToAllV1({
-                type: 'updateUsers',
-                userList: await this.updateUsers(),
+                type: 'update_users',
+                user_list: await this.updateUsers(),
             });
         },
 
@@ -406,8 +437,8 @@ export async function create_rebuttal(config: config) {
                 segnum = 0;
             }
             this.sendToAllV1({
-                type: 'updateText',
-                roomid: roomid,
+                type: 'update_text',
+                room_id: roomid,
                 segment: segnum,
                 messages: await this.storage.getTextForRoom(roomid, segnum),
             });
@@ -415,213 +446,164 @@ export async function create_rebuttal(config: config) {
 
         sendUpdateRooms: async function () {
             this.sendToAllV1({
-                type: 'updateRooms',
-                roomList: await this.updateRooms(),
+                type: 'update_rooms',
+                room_list: await this.updateRooms(),
             });
         },
 
-        getUsersInRoom: function (roomid: RoomUUID) {
-            const users: v1_shared_user[] = [];
-            for (const connection of Object.values<rebuttalSocket>(
-                this.connections,
-            )) {
-                if (connection.id === null) {
-                    continue;
+        sendUpdateDevices: async function (id: UserUUID) {
+            let base_devices: Awaited<ReturnType<typeof this.buildDeviceList>> | null = null;
+            for (const sock of this.connections) {
+                if (sock.protocol_version !== 'v1' || sock.id !== id || !sock.conn_id) continue;
+                if (!base_devices) {
+                    base_devices = await this.buildDeviceList(id, sock.conn_id);
                 }
-                if (connection.currentRoom === roomid) {
-                    const user: v1_shared_user = {
-                        id: connection.id,
-                        name: connection.name,
-                        livestate: connection.livestate,
-                        livelabel: connection.livelabel,
-                        currentRoom: connection.currentRoom,
-                        talking: false,
-                        suppress: false,
-                        status: false,
-                        avatar: undefined,
-                        hidden: false,
-
-                    };
-                    users.push(user);
-                }
+                const conn_id = sock.conn_id;
+                this.sendTo(sock, {
+                    type: 'update_devices',
+                    devices: base_devices.map((d) => ({
+                        ...d,
+                        is_current: d.conn_id === conn_id,
+                    })),
+                });
             }
-            return users;
+        },
+
+        buildDeviceList: async function (id: UserUUID, current_conn_id: ConnUUID): Promise<v1_shared_device_metadata[]> {
+            const trusted = await this.storage.getDevicesForUser(id);
+            const active_conns = new Set(
+                this.connections
+                    .filter((c) => c.protocol_version === 'v1' && c.id === id && c.conn_id !== null)
+                    .map((c) => c.conn_id),
+            );
+            return trusted.map((rec) => ({
+                conn_id: rec.conn_uuid,
+                trusted_at: rec.trusted_at,
+                last_seen: rec.last_seen,
+                online: active_conns.has(rec.conn_uuid),
+                is_current: current_conn_id != null && rec.conn_uuid === current_conn_id,
+                device: rec.device,
+            }));
         },
 
         isUserConnected: function (userid: UserUUID) {
-            let conn = false;
-            for (const connection of Object.values<rebuttalSocket>(
-                this.connections,
-            )) {
-                if (connection.id === userid) {
-                    conn = true;
-                }
-            }
-            return conn;
+            return this.connections.some((c) => c.id === userid);
         },
 
         isUserSuppressed: function (userid: UserUUID) {
-            let supp = false;
-            for (const connection of Object.values<rebuttalSocket>(
-                this.connections,
-            )) {
-                if (connection.id === userid && connection.suppress) {
-                    supp = connection.suppress;
-                }
-            }
-            return supp;
+            return this.connections.some((c) => c.id === userid && c.suppress);
         },
 
         setUserSuppressed: function (userid: UserUUID, suppress: boolean) {
-            for (const connection of Object.values<rebuttalSocket>(
-                this.connections,
-            )) {
+            for (const connection of this.connections) {
                 if (connection.id === userid) {
                     connection.suppress = suppress;
                 }
             }
         },
 
-        isUserTalking: function (userid: UserUUID) {
-            let conn = false;
-            for (const connection of Object.values<rebuttalSocket>(
-                this.connections,
-            )) {
-                if (connection.id === userid && connection.talking) {
-                    conn = connection.talking;
-                }
-            }
-            return conn;
-        },
-
-        setUserTalking: function (userid: UserUUID, talking: boolean) {
-            for (const connection of Object.values<rebuttalSocket>(
-                this.connections,
-            )) {
-                if (connection.id === userid) {
-                    connection.talking = talking;
-                }
-            }
-        },
-
-        getUser: function (account: AccountStorage) {
+        getUser: function (account: AccountStorage): v1_shared_user {
             if (!('hidden' in account)) {
                 account.hidden = false;
             }
-            let livestate = false;
-            let livelabel = '';
             let connected = false;
             let suppressed = false;
-            let talking = false;
-            let current_room = null;
+            const peers: PeerUUID[] = [];
             for (const connection of this.connections) {
                 if (connection.id && connection.id === account.id) {
                     connected = true;
-                    if (
-                        connection.livestate &&
-                        connection.livelabel.length > 0
-                    ) {
-                        livestate = true;
-                        livelabel = connection.livelabel;
-                    }
-                    if (connection.suppress) {
-                        suppressed = true;
-                    }
-                    if (connection.talking) {
-                        talking = true;
-                    }
-                    if (connection.currentRoom) {
-                        current_room = connection.currentRoom;
+                    if (connection.suppress) suppressed = true;
+                    if (connection.protocol_version === 'v1' && connection.peer_id) {
+                        peers.push(connection.peer_id);
                     }
                 }
             }
-            const user: v1_shared_user = {
+            return {
                 id: account.id,
                 name: account.name,
                 status: connected,
                 avatar: account.avatar,
                 hidden: account.hidden ? account.hidden : false,
                 suppress: suppressed,
-                talking,
-                livelabel,
-                livestate,
-                currentRoom: current_room,
+                peers,
             };
-            return user;
         },
 
         updateUsers: async function () {
-            // Create a client-usable copy of users
-            // Add transient data, hide private
             const users: v1_shared_user[] = [];
             const in_users = await this.storage.getAllAccounts();
             if (!in_users) {
                 throw new Error('No users in user list');
             }
             for (const account of in_users) {
-                const user = this.getUser(account);
-                users.push(user);
+                users.push(this.getUser(account));
             }
             return users;
         },
 
         setRoom: async function (socket: rebuttalSocket, roomid: RoomUUID | null) {
             const room = roomid ? await this.storage.getRoomByID(roomid) : null;
-            // Can only 'join' media rooms
             if (room && room.type !== 'voice') {
                 return;
             }
-            if (roomid == socket.currentRoom) {
+            if (roomid === socket.current_room) {
                 return;
             }
-            if (socket.id == null) {
-                console.log("User UUID invalid in setRoom");
+            if (socket.id == null || socket.peer_id == null) {
+                console.log('User or Peer UUID invalid in setRoom');
                 return;
             }
 
-            if (roomid !== null) {
-                for (const other of this.connections) {
-                    if (other !== socket && other.id === socket.id && other.currentRoom !== null) {
-                        const prev_room = other.currentRoom;
-                        other.currentRoom = null;
-                        other.livestate = false;
-                        other.livelabel = '';
-                        other.talking = false;
-                        this.sendToAllV1({
-                            type: 'leaveRoom',
-                            userid: socket.id,
-                            roomid: prev_room,
-                        });
-                    }
+            if (socket.current_room) {
+                const prev_room = socket.current_room;
+                socket.current_room = null;
+                socket.peer_device_state = {
+                    audio: false,
+                    webcam: false,
+                    talking: false,
+                    livestream: null,
+                }
+                this.sendToAllV1({
+                    type: 'leave_room',
+                    peer_id: socket.peer_id,
+                    room_id: prev_room,
+                });
+                if (socket.protocol_version === 'v1') {
+                    this.sendTo(socket, {
+                        type: 'voice_session_ended',
+                        room_id: prev_room,
+                    });
                 }
             }
 
-            if (socket.currentRoom) {
-                const prev_room = socket.currentRoom;
-                socket.currentRoom = null;
-                socket.livestate = false;
-                socket.livelabel = '';
-                socket.talking = false;
-                this.sendToAllV1({
-                    type: 'leaveRoom',
-                    userid: socket.id,
-                    roomid: prev_room,
-                });
-            }
-            socket.currentRoom = roomid;
+            socket.current_room = roomid;
             if (roomid) {
                 this.sendToAllV1({
-                    type: 'joinRoom',
-                    userid: socket.id,
-                    roomid,
+                    type: 'join_room',
+                    peer_id: socket.peer_id,
+                    room_id: roomid,
                 });
+                if (socket.protocol_version === 'v1') {
+                    this.sendTo(socket, {
+                        type: 'voice_session_started',
+                        room_id: roomid,
+                    });
+                    for (const other of this.connections) {
+                        if (
+                            other !== socket &&
+                            other.protocol_version === 'v1' &&
+                            other.peer_id !== null &&
+                            other.current_room === roomid
+                        ) {
+                            this.syncPeerDeviceState(other, socket);
+                        }
+                    }
+                }
             }
             await this.sendUpdateRooms();
         },
 
         updateRooms: async function () {
-            // Create a client-usable copy of rooms
-            // Add transient data
             const array: v1_shared_room[] = [];
             const in_rooms = await this.storage.getAllRooms();
             if (!in_rooms) {
@@ -631,19 +613,13 @@ export async function create_rebuttal(config: config) {
                 array.push({
                     id: room.id,
                     name: room.name,
-                    type: room.type,
-                    userlist: this.getUsersInRoom(room.id),
-                    position: room.position
+                    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+                    type: room.type as v1_shared_room_type,
+                    peers: this.getPeersInRoom(room.id),
+                    position: room.position,
                 });
             }
-
             return array;
-        },
-
-        getVoiceSocket(id: UserUUID): rebuttalSocket | undefined {
-            return this.connections.find(
-                (c) => c.protocol_version === 'v1' && c.id === id && c.currentRoom !== null,
-            );
         },
 
         getGroups: async function () {
@@ -670,15 +646,42 @@ export async function create_rebuttal(config: config) {
                 event.trigger('connectionclose', { ref: ws }).catch((e) => {
                     console.log(e);
                 });
-                // Can't cancel a disconnection
                 if (ws.id) {
-                    this.sendToAllV1({
-                        type: 'disconnect',
-                        userid: ws.id,
-                    });
+                    const user_id = ws.id;
+                    const peer_id = ws.peer_id;
+                    const prev_room = ws.current_room;
+                    ws.current_room = null;
+                    ws.peer_device_state = {
+                        audio: false,
+                        webcam: false,
+                        livestream: null,
+                        talking: false,
+                    };
                     const index = this.connections.indexOf(ws);
                     if (index !== -1) {
                         this.connections.splice(index, 1);
+                    }
+
+                    if (prev_room && peer_id) {
+                        this.sendToAllV1({
+                            type: 'leave_room',
+                            peer_id,
+                            room_id: prev_room,
+                        });
+                    }
+
+                    const still_connected = this.connections.some((c) => c.id === user_id);
+                    if (!still_connected) {
+                        this.sendToAllV1({
+                            type: 'disconnect',
+                            user_id,
+                        });
+                    }
+
+                    if (ws.conn_id) {
+                        this.sendUpdateDevices(user_id).catch((e) => {
+                            console.log(e);
+                        });
                     }
                     this.sendUpdateRooms().catch((e) => {
                         console.log(e);
@@ -688,28 +691,26 @@ export async function create_rebuttal(config: config) {
                     });
                 }
             });
+
             ws.on('message', (msg: string) => {
                 let data: unknown;
                 try {
                     data = JSON.parse(msg);
                 } catch (e: unknown) {
                     if (typeof e === 'string') {
-                        ws.close(3001, 'Invalid JSON : ' + e);
+                        ws.close(3001, 'Invalid JSON');
                     } else if (e instanceof Error) {
-                        ws.close(3001, 'Invalid JSON : ' + e.message);
+                        ws.close(3001, 'Invalid JSON');
                     }
                     return;
                 }
                 if (!(data != null && typeof data == 'object' && ('type' in data) && typeof data.type == 'string')) {
                     console.log(data);
-                    this.sendTo(ws, {
-                        type: 'error',
-                        message: 'Server error',
-                    });
                     ws.close(
                         3001,
-                        'Server error',
+                        'Invalid Packet',
                     );
+                    return;
                 }
                 if (this.verbose) {
                     console.log("cts : " + JSON.stringify(data));
@@ -718,10 +719,6 @@ export async function create_rebuttal(config: config) {
                     case 'v0':
                         protocolv0.handle(this, ws, data).catch((e) => {
                             console.log(e);
-                            this.sendTo(ws, {
-                                type: 'error',
-                                message: 'Server error',
-                            });
                             ws.close(
                                 3001,
                                 'Server error',
@@ -732,10 +729,6 @@ export async function create_rebuttal(config: config) {
                     case 'v1':
                         protocolv1.handle(this, ws, data).catch((e) => {
                             console.log(e);
-                            this.sendTo(ws, {
-                                type: 'error',
-                                message: 'Server error',
-                            });
                             ws.close(
                                 3001,
                                 'Server error',
@@ -743,13 +736,6 @@ export async function create_rebuttal(config: config) {
                         });
                         break;
                     default:
-                        this.sendTo(ws, {
-                            type: 'error',
-                            message:
-                                'Invalid protocol : "' +
-                                ws.protocol_version +
-                                '"',
-                        });
                         ws.close(
                             3001,
                             'Invalid protocol : "' + ws.protocol_version + '"',
@@ -762,13 +748,16 @@ export async function create_rebuttal(config: config) {
                     ref: ws,
                     welcomeObj: {
                         type: 'connect',
-                        message: this.config.servername,
+                        name: this.config.servername,
+                        message: this.config.servermotd ?? '',
                         icon: this.config.serverimg,
                         protocols: this.protocols,
                     },
                 })
                 .catch((e) => {
-                    console.log(e);
+                    console.error(e);
+
+                    ws.close(3005, "Server error");
                 });
         },
         getExternalUrl(path = ''): string | null {
@@ -783,6 +772,56 @@ export async function create_rebuttal(config: config) {
                     : '';
             const clean_path = path ? (path.startsWith('/') ? path : `/${path}`) : '';
             return `https://${clean_domain}${port_part}${clean_path}`;
+        },
+
+        saveConfig: function () {
+            if (this.config.test_mode || this.config.allow_config_updates) {
+                const saving: config = {
+                    ...this.config,
+                    plugins: [...this.pending_restart_config.plugins],
+                    storage: this.pending_restart_config.storage,
+                };
+                this.config = saving;
+                if (this.config.allow_config_updates) {
+                    fs.writeFileSync(this.config_path, JSON.stringify(saving, null, 2));
+                }
+
+            }
+        },
+
+        acceptsConfigUpdates(): boolean {
+            return this.config.allow_config_updates !== false;
+        },
+
+        sendServerConfig: async function (target?: rebuttalSocket) {
+            const snapshot = {
+                gravatar_fallback: this.config.gravatarfallback ?? null,
+                infinite_signup: this.config.infinitesignup ?? null,
+                external_domain: this.config.externaldomain ?? null,
+                external_port: this.config.externalport ?? null,
+                plugins: [...this.pending_restart_config.plugins],
+                storage: this.pending_restart_config.storage,
+                available_storage: ['json', 'sqlite', 'mysql'],
+                restart_required: this.pending_restart_config.restart_required,
+            };
+            const recipients = target ? [target] : this.connections;
+            for (const client of recipients) {
+                if (client.protocol_version === 'v1' && client.id) {
+                    const allowed = await this.storage.getAccountPermission(client.id, 'serverConfig');
+                    if (allowed) {
+                        this.sendTo(client, { type: 'server_config', config: snapshot });
+                    }
+                }
+            }
+        },
+
+        sendUpdateServer: function () {
+            this.sendToAllV1({
+                type: 'update_server',
+                name: this.config.servername ?? 'Rebuttal',
+                img: this.config.serverimg ?? '',
+                message: this.config.servermotd ?? '',
+            });
         },
 
     };

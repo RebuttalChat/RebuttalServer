@@ -6,13 +6,15 @@ import {
     type AccountStorage,
     type PermissionsStorage,
     type pluginData,
+    type DeviceTrustStorage,
 } from './types.ts';
-import { type v1_shared_message_real } from '../protocols/iface/v1/shared.iface.ts';
+import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { type StorageInterface } from './interface.ts';
 
 interface internalStorage {
     rooms: RoomStorage[];
     accounts: AccountStorage[];
+    deviceTrust: DeviceTrustStorage[];
     signUp: signUps;
     messages: RoomMessages;
     permissions: PermissionsStorage;
@@ -39,6 +41,7 @@ export async function jsonstorage(file_name: string | null) {
     let storage = {
         rooms: new Array<RoomStorage>(),
         accounts: new Array<AccountStorage>(),
+        deviceTrust: new Array<DeviceTrustStorage>(),
         signUp: {},
         messages: {} as RoomMessages,
         permissions: {},
@@ -113,8 +116,12 @@ export async function jsonstorage(file_name: string | null) {
         },
 
         updateAccount: async function (details) {
-            await this.removeAccount(details.id);
-            storage.accounts.push(details);
+            const idx = storage.accounts.findIndex((u) => u.id === details.id);
+            if (idx !== -1) {
+                storage.accounts[idx] = details;
+            } else {
+                storage.accounts.push(details);
+            }
             await save();
         },
 
@@ -125,10 +132,36 @@ export async function jsonstorage(file_name: string | null) {
         },
 
         removeAccount: async function (userid) {
-            const user = await this.getAccountByID(userid);
-            if (user) {
-                const idx = storage.accounts.indexOf(user);
+            const idx = storage.accounts.findIndex((a) => a.id === userid);
+            if (idx !== -1) {
                 storage.accounts.splice(idx, 1);
+                storage.deviceTrust = storage.deviceTrust.filter((d) => d.user_id !== userid);
+                await save();
+            }
+        },
+
+        getDeviceTrust: async function (conn_uuid) {
+            return storage.deviceTrust.find((d) => d.conn_uuid === conn_uuid) ?? null;
+        },
+
+        getDevicesForUser: async function (user_id) {
+            return storage.deviceTrust.filter((d) => d.user_id === user_id);
+        },
+
+        updateDeviceTrust: async function (record) {
+            const idx = storage.deviceTrust.findIndex((d) => d.conn_uuid === record.conn_uuid);
+            if (idx !== -1) {
+                storage.deviceTrust[idx] = record;
+            } else {
+                storage.deviceTrust.push(record);
+            }
+            await save();
+        },
+
+        removeDeviceTrust: async function (conn_uuid) {
+            const idx = storage.deviceTrust.findIndex((d) => d.conn_uuid === conn_uuid);
+            if (idx !== -1) {
+                storage.deviceTrust.splice(idx, 1);
                 await save();
             }
         },
@@ -156,10 +189,10 @@ export async function jsonstorage(file_name: string | null) {
         },
 
         addNewMessage: async function (message) {
-            if (!(message.roomid in storage.messages)) {
-                storage.messages[message.roomid] = [];
+            if (!(message.room_id in storage.messages)) {
+                storage.messages[message.room_id] = [];
             }
-            storage.messages[message.roomid].push(message);
+            storage.messages[message.room_id].push(message);
             await save();
         },
 
@@ -174,7 +207,7 @@ export async function jsonstorage(file_name: string | null) {
             if (contents.idx === null) {
                 throw new Error("Invalid idx in messageUpdate");
             }
-            storage.messages[contents.roomid][contents.idx] = contents;
+            storage.messages[contents.room_id][contents.idx] = contents;
             await save();
         },
 

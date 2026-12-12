@@ -20,6 +20,6 @@ services:
         environment:
             - VIRTUAL_HOST=chat.example.com
             - VIRTUAL_PORT=9000
-            - HTTP=true # Tell the Rebuttal server to accept unencrypted proxy requests
+            - HTTP=1 # Tell the Rebuttal server to accept unencrypted proxy requests
         networks:
             - nginx-reverse-proxy

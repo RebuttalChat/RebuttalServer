@@ -7,7 +7,7 @@
     be used to alter an event or cancel. Intended for logging or debugging
 */
 
-import { type rebuttalSocket } from "./server.ts";
+import { type rebuttalSocket } from "./types.ts";
 
 export interface Event {
     [key: string]: unknown;
@@ -79,6 +79,7 @@ export const event = {
         this.listeners[event_name][priority.MONITOR] = [];
     },
     init: function () {
+        this.listeners = {} satisfies Listeners;
         this.register('serverprep');
         this.register('serverstart');
         this.register('serverstop');
