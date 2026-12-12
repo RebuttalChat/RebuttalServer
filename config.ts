@@ -1,6 +1,18 @@
 import fs from 'fs';
+import path from 'path';
 import { env } from 'process';
 import { type config } from './types.ts';
+
+function can_write_config(config_path: string): boolean {
+    try {
+        const resolved = path.resolve(config_path);
+        const target = fs.existsSync(resolved) ? resolved : path.dirname(resolved);
+        fs.accessSync(target, fs.constants.W_OK);
+        return true;
+    } catch {
+        return false;
+    }
+}
 
 export function get_default_config(): config {
     return {
@@ -33,6 +45,13 @@ export function load_config(config_path: string): config {
             // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
             (merged as unknown as Record<string, unknown>)[key] = value;
         }
+    }
+
+    if (merged.allow_config_updates && !merged.test_mode && !can_write_config(config_path)) {
+        console.warn(
+            `Config "${config_path}" is not writable; disabling config editing`,
+        );
+        merged.allow_config_updates = false;
     }
 
     return merged;

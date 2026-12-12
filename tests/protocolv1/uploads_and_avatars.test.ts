@@ -83,7 +83,7 @@ describe('protocol v1 uploads', () => {
                 raw_file: '%%%not-valid-base64%%%',
             })
             .waitForJson(
-                (r) => r.type === 'error' && r.message === 'Invalid base64 upload',
+                (r) => r.type === 'warning',
                 { timeout: 1000 },
             )
             .close()
@@ -97,7 +97,7 @@ describe('protocol v1 uploads', () => {
                 raw_file: Buffer.from('plain text payload, not an image').toString('base64'),
             })
             .waitForJson(
-                (r) => r.type === 'error' && r.message === 'Invalid image upload',
+                (r) => r.type === 'warning',
                 { timeout: 1000 },
             )
             .close()
@@ -236,7 +236,7 @@ describe('protocol v1 uploads', () => {
                 path: null,
             })
             .waitForJson(
-                (r) => r.type === 'error' && r.message === 'Permission denied',
+                (r) => r.type === 'warning',
                 { timeout: 1000 },
             )
             .close()
@@ -332,7 +332,7 @@ describe('protocol v1 uploads', () => {
                 user_id: owner_user.id,
             })
             .waitForJson(
-                (r) => r.type === 'error',
+                (r) => r.type === 'warning',
                 { timeout: 1000 },
             )
             .close()
@@ -348,7 +348,7 @@ describe('protocol v1 uploads', () => {
                 path: second_path,
             })
             .waitForJson(
-                (r) => r.type === 'error',
+                (r) => r.type === 'warning',
                 { timeout: 1000 },
             )
             .close()

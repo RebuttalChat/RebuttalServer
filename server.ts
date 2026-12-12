@@ -700,21 +700,17 @@ export async function create_rebuttal(config: config, config_path: string) {
                     data = JSON.parse(msg);
                 } catch (e: unknown) {
                     if (typeof e === 'string') {
-                        ws.close(3001, 'Invalid JSON : ' + e);
+                        ws.close(3001, 'Invalid JSON');
                     } else if (e instanceof Error) {
-                        ws.close(3001, 'Invalid JSON : ' + e.message);
+                        ws.close(3001, 'Invalid JSON');
                     }
                     return;
                 }
                 if (!(data != null && typeof data == 'object' && ('type' in data) && typeof data.type == 'string')) {
                     console.log(data);
-                    this.sendTo(ws, {
-                        type: 'error',
-                        message: 'Server error',
-                    });
                     ws.close(
                         3001,
-                        'Server error',
+                        'Invalid Packet',
                     );
                     return;
                 }
@@ -725,10 +721,6 @@ export async function create_rebuttal(config: config, config_path: string) {
                     case 'v0':
                         protocolv0.handle(this, ws, data).catch((e) => {
                             console.log(e);
-                            this.sendTo(ws, {
-                                type: 'error',
-                                message: 'Server error',
-                            });
                             ws.close(
                                 3001,
                                 'Server error',
@@ -739,10 +731,6 @@ export async function create_rebuttal(config: config, config_path: string) {
                     case 'v1':
                         protocolv1.handle(this, ws, data).catch((e) => {
                             console.log(e);
-                            this.sendTo(ws, {
-                                type: 'error',
-                                message: 'Server error',
-                            });
                             ws.close(
                                 3001,
                                 'Server error',
@@ -750,13 +738,6 @@ export async function create_rebuttal(config: config, config_path: string) {
                         });
                         break;
                     default:
-                        this.sendTo(ws, {
-                            type: 'error',
-                            message:
-                                'Invalid protocol : "' +
-                                ws.protocol_version +
-                                '"',
-                        });
                         ws.close(
                             3001,
                             'Invalid protocol : "' + ws.protocol_version + '"',
@@ -777,15 +758,8 @@ export async function create_rebuttal(config: config, config_path: string) {
                 })
                 .catch((e) => {
                     console.error(e);
-                    const detail =
-                        this.config.test_mode && e instanceof Error
-                            ? `Server error: ${e.message}`
-                            : 'Server error';
-                    this.sendTo(ws, {
-                        type: 'error',
-                        message: detail,
-                    });
-                    ws.close(3001, detail);
+
+                    ws.close(3005, "Server error");
                 });
         },
         getExternalUrl(path = ''): string | null {

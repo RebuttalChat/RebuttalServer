@@ -278,8 +278,7 @@ describe('protocol v1 account handling', () => {
                 conn_id: uuidv4(),
                 device: device1,
             })
-            .expectJson((r) => r.type === 'error')
-            .expectClosed();
+            .expectClosed(3002);
 
         await connect_test_ws(rebuttal.server) // New password success
             .expectJson((r) => r.type === 'connect')
@@ -414,8 +413,7 @@ describe('protocol v1 account handling', () => {
                 conn_id: uuidv4(),
                 device: device1,
             })
-            .expectJson((r) => r.type === 'error')
-            .expectClosed();
+            .expectClosed(3002);
     });
 
     it('deletes own account without 2FA and removes user from active user_list', async () => {

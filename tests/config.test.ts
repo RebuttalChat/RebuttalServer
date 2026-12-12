@@ -28,3 +28,17 @@ describe('config loading', () => {
         }
     });
 });
+
+it('disables allow_config_updates when config file is not writable', () => {
+    expect.assertions(1);
+    const tmp_file = path.join(os.tmpdir(), `readonly-rebuttal-${Date.now()}.json`);
+    fs.writeFileSync(tmp_file, JSON.stringify({ allow_config_updates: true }), 'utf8');
+    fs.chmodSync(tmp_file, 0o444);
+    try {
+        const loaded = load_config(tmp_file);
+        expect(loaded.allow_config_updates).toBe(false);
+    } finally {
+        fs.chmodSync(tmp_file, 0o644);
+        fs.unlinkSync(tmp_file);
+    }
+});

@@ -21,7 +21,7 @@ describe('webserver works', () => {
             plugins: ['webclient'],
             test_mode: true,
         };
-        rebuttal = await create_rebuttal(config);
+        rebuttal = await create_rebuttal(config, './config.json');
     });
 
     it('web client answers index', (done) => {

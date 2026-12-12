@@ -34,18 +34,14 @@ async function complete_v0_login(
         user_name: user.name,
     });
     if (allow.cancelled) {
-        server.sendTo(socket, {
-            type: 'error',
-            message: 'Permission denied',
-        });
-        socket.close(3001, 'Permission denied');
+        socket.close(3002, 'Rejected by plugin');
         return;
     }
 
     // Disconnect an exiting connection
     for (const existing of [...server.connections]) {
         if (existing !== socket && existing.conn_id === conn_id) {
-            existing.close(3001, 'Logged in elsewhere');
+            existing.close(3003, 'Logged in elsewhere');
         }
     }
 
@@ -109,11 +105,7 @@ export const protocolv0 = {
                     }
                     if (!group) {
                         console.log('Invite invalid');
-                        server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Signup code expired or invalid',
-                        });
-                        socket.close(3001, 'Signup code expired or invalid');
+                        socket.close(3002, 'Signup code expired or invalid');
                         return;
                     }
                     const event_return = await event.trigger('usercreate', {
@@ -125,11 +117,7 @@ export const protocolv0 = {
                     // If we put email/password in the event it'll be plaintext for every plugin
                     // I simply don't feel that is right
                     if (event_return.cancelled) {
-                        server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Signup permission denied by plugin',
-                        });
-                        socket.close(3001, 'Signup permission denied by plugin');
+                        socket.close(3002, 'Rejected by plugin');
                         return;
                     }
                     console.log('Created user');
@@ -159,10 +147,6 @@ export const protocolv0 = {
 
             case 'login': {
                 if (!server.protocols.includes(packet.protocol)) {
-                    server.sendTo(socket, {
-                        type: 'error',
-                        message: 'Invalid protocol selected',
-                    });
                     socket.close(3001, 'Invalid protocol selected');
                     return;
                 }
@@ -172,11 +156,7 @@ export const protocolv0 = {
                     packet.password,
                 );
                 if (!user) {
-                    server.sendTo(socket, {
-                        type: 'error',
-                        message: 'Permission denied',
-                    });
-                    socket.close(3001, 'Permission denied');
+                    socket.close(3002, 'Invalid credentials');
                     return;
                 }
 
@@ -226,32 +206,20 @@ export const protocolv0 = {
             case 'login_two_factor': {
                 const pending = socket.pending_2fa_login;
                 if (!pending) {
-                    server.sendTo(socket, {
-                        type: 'error',
-                        message: 'Unexpected 2FA response',
-                    });
-                    socket.close(3001, 'Unexpected 2FA response');
+                    socket.close(3002, 'Invalid credentials');
                     return;
                 }
 
                 const user = await server.storage.getAccountByID(pending.user_id);
                 if (!user || !is_2fa_enabled(user.two_factor_secret)) {
                     socket.pending_2fa_login = null;
-                    server.sendTo(socket, {
-                        type: 'error',
-                        message: '2FA verification failed',
-                    });
-                    socket.close(3001, '2FA verification failed');
+                    socket.close(3002, 'Invalid credentials');
                     return;
                 }
 
                 if (!verify_totp_code(user.two_factor_secret, packet.code)) {
                     socket.pending_2fa_login = null;
-                    server.sendTo(socket, {
-                        type: 'error',
-                        message: 'Invalid 2FA code',
-                    });
-                    socket.close(3001, 'Invalid 2FA code');
+                    socket.close(3002, 'Invalid credentials');
                     return;
                 }
 

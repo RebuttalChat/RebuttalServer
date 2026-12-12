@@ -88,12 +88,7 @@ describe('protocol v0', () => {
                 conn_id: uuidv4(),
                 device: device1,
             })
-            .expectJson(
-                (reply) =>
-                    reply.type === 'error' &&
-                    reply.message === 'Permission denied',
-            )
-            .expectClosed();
+            .expectClosed(3002);
     });
 
     it("attempting 'create room' from protocol v1 without switching", async () => {
@@ -111,8 +106,7 @@ describe('protocol v0', () => {
                 room_name: 'Testers chat',
                 position: 100,
             })
-            .expectJson((reply) => reply.type === 'error')
-            .expectClosed();
+            .expectClosed(3001);
     });
 
     it("'signup' works", async () => {
@@ -156,8 +150,7 @@ describe('protocol v0', () => {
                 conn_id: uuidv4(),
                 device: device1
             })
-            .expectJson((reply) => reply.type === 'error')
-            .expectClosed();
+            .expectClosed(3002);
     });
 
     it("'signup' followed by 'login' works", async () => {
@@ -245,8 +238,7 @@ describe('protocol v0', () => {
                 conn_id: uuidv4(),
                 device: device1,
             } as unknown as any_cts_packet)
-            .expectJson((reply) => reply.type === 'error')
-            .expectClosed();
+            .expectClosed(3001);
     });
     it('login with unknown protocol fails', async () => {
         expect.assertions(0);
@@ -265,8 +257,7 @@ describe('protocol v0', () => {
                 conn_id: uuidv4(),
                 device: device1,
             })
-            .expectJson((reply) => reply.type === 'error')
-            .expectClosed();
+            .expectClosed(3001);
     });
 
     it('login with attempt to remain on protocol v0 fails', async () => {
@@ -286,8 +277,7 @@ describe('protocol v0', () => {
                 conn_id: uuidv4(),
                 device: device1,
             })
-            .expectJson((reply) => reply.type === 'error')
-            .expectClosed();
+            .expectClosed(3001);
     });
     it('disconnects older socket when logging in with same user, conn_id, and device', async () => {
         expect.assertions(0);
@@ -320,7 +310,7 @@ describe('protocol v0', () => {
             .expectJson((reply) => reply.type === 'login' && reply.success == true)
             .close()
             .expectClosed();
-        await first_socket.expectClosed();
+        await first_socket.expectClosed(3003);
     });
     it('rejects unsolicited login_two_factor without prior challenge', async () => {
         expect.assertions(0);
@@ -332,8 +322,7 @@ describe('protocol v0', () => {
                 type: 'login_two_factor',
                 code: '123456',
             })
-            .expectJson((reply) => reply.type === 'error')
-            .expectClosed();
+            .expectClosed(3002);
     });
     it('rejects invalid 2FA code with error and disconnect', async () => {
         expect.assertions(0);
@@ -368,8 +357,7 @@ describe('protocol v0', () => {
                 type: 'login_two_factor',
                 code: '000000',
             })
-            .expectJson((reply) => reply.type === 'error')
-            .expectClosed();
+            .expectClosed(3002);
     });
     it('challenges with retry_new_conn_id when another user reuses conn_id on same device', async () => {
         expect.assertions(0);
@@ -551,8 +539,7 @@ describe('protocol v0', () => {
                 conn_id: uuidv4(),
                 device: device1,
             })
-            .expectJson((reply) => reply.type === 'error')
-            .expectClosed();
+            .expectClosed(3002);
     });
 
     it('plugin may deny valid login', async () => {
@@ -575,7 +562,6 @@ describe('protocol v0', () => {
                 conn_id: uuidv4(),
                 device: device1,
             })
-            .expectJson((reply) => reply.type === 'error')
-            .expectClosed();
+            .expectClosed(3002);
     });
 });

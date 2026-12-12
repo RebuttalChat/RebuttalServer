@@ -205,8 +205,8 @@ export const protocolv1 = {
                         });
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied',
+                            type: 'warning',
+                            reason: 'Permission denied',
                         });
                     }
                 }
@@ -389,14 +389,14 @@ export const protocolv1 = {
                             await server.sendUpdateRooms();
                         } else {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
+                                type: 'warning',
+                                reason: 'Not enough info',
                             });
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "createRoom"',
+                            type: 'warning',
+                            reason: 'Permission denied "createRoom"',
                         });
                     }
                 }
@@ -422,14 +422,14 @@ export const protocolv1 = {
                             }
                         } else {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
+                                type: 'warning',
+                                reason: 'Not enough info',
                             });
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "renameRoom"',
+                            type: 'warning',
+                            reason: 'Permission denied "renameRoom"',
                         });
                     }
                 }
@@ -460,14 +460,14 @@ export const protocolv1 = {
                             }
                         } else {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
+                                type: 'warning',
+                                reason: 'Not enough info',
                             });
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "renameUser"',
+                            type: 'warning',
+                            reason: 'Permission denied "renameUser"',
                         });
                     }
                 }
@@ -488,14 +488,14 @@ export const protocolv1 = {
                             await server.sendUpdateRooms();
                         } else {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
+                                type: 'warning',
+                                reason: 'Not enough info',
                             });
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "removeRoom"',
+                            type: 'warning',
+                            reason: 'Permission denied "removeRoom"',
                         });
                     }
                 }
@@ -518,15 +518,15 @@ export const protocolv1 = {
 
                         } else {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
+                                type: 'warning',
+                                reason: 'Not enough info',
                             });
                         }
                     } else {
                         console.log('Failed to delete');
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "removeUser"',
+                            type: 'warning',
+                            reason: 'Permission denied "removeUser"',
                         });
                     }
                 }
@@ -582,14 +582,14 @@ export const protocolv1 = {
                             }
                         } else {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
+                                type: 'warning',
+                                reason: 'Not enough info',
                             });
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "changeMessage"',
+                            type: 'warning',
+                            reason: 'Permission denied "changeMessage"',
                         });
                     }
                 }
@@ -608,8 +608,8 @@ export const protocolv1 = {
                             );
                         if (!previous_message) {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Message not found',
+                                type: 'warning',
+                                reason: 'Message not found',
                             });
                             return;
                         }
@@ -621,8 +621,8 @@ export const protocolv1 = {
                             );
                         if (!is_own && !can_remove_any) {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Permission denied "removeMessage"',
+                                type: 'warning',
+                                reason: 'Permission denied "removeMessage"',
                             });
                             return;
                         }
@@ -647,8 +647,8 @@ export const protocolv1 = {
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Not enough info',
+                            type: 'warning',
+                            reason: 'Not enough info',
                         });
                     }
                 }
@@ -666,14 +666,14 @@ export const protocolv1 = {
                             // TODO Reply confirmation?
                         } else {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
+                                type: 'warning',
+                                reason: 'Not enough info',
                             });
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "setGroupPerm"',
+                            type: 'warning',
+                            reason: 'Permission denied "setGroupPerm"',
                         });
                     }
                 }
@@ -687,16 +687,16 @@ export const protocolv1 = {
                         ))
                     ) {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "setGroupPerm"',
+                            type: 'warning',
+                            reason: 'Permission denied "setGroupPerm"',
                         });
                         return;
                     }
 
                     if (!packet.group_name || !Array.isArray(packet.changes)) {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Not enough info',
+                            type: 'warning',
+                            reason: 'Not enough info',
                         });
                         return;
                     }
@@ -754,14 +754,14 @@ export const protocolv1 = {
                             });
                         } else {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
+                                type: 'warning',
+                                reason: 'Not enough info',
                             });
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "setGroupPerm"',
+                            type: 'warning',
+                            reason: 'Permission denied "setGroupPerm"',
                         });
                     }
                 }
@@ -791,14 +791,14 @@ export const protocolv1 = {
                             await server.sendUpdateUsers();
                         } else {
                             server.sendTo(socket, {
-                                type: 'error',
-                                message: 'Not enough info',
+                                type: 'warning',
+                                reason: 'Not enough info',
                             });
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied "setUserGroup"',
+                            type: 'warning',
+                            reason: 'Permission denied "setUserGroup"',
                         });
                     }
                 }
@@ -824,8 +824,8 @@ export const protocolv1 = {
                         }
                     } else {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Permission denied',
+                            type: 'warning',
+                            reason: 'Permission denied',
                         });
                     }
                 }
@@ -861,7 +861,7 @@ export const protocolv1 = {
                 {
                     const trust = await server.storage.getDeviceTrust(packet.conn_id);
                     if (!trust || trust.user_id !== socket.id) {
-                        server.sendTo(socket, { type: 'error', message: 'Device not found' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Device not found' });
                         return;
                     }
                     await server.storage.removeDeviceTrust(packet.conn_id);
@@ -878,8 +878,8 @@ export const protocolv1 = {
                     }
                     if (typeof user.two_factor_secret === "string" && user.two_factor_secret.length > 10) {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'Two-factor authentication is already enabled',
+                            type: 'warning',
+                            reason: 'Two-factor authentication is already enabled',
                         });
                         return;
                     }
@@ -902,8 +902,8 @@ export const protocolv1 = {
                     const pending_secret = socket.pending_2fa_secret;
                     if (!pending_secret) {
                         server.sendTo(socket, {
-                            type: 'error',
-                            message: 'No pending two-factor setup',
+                            type: 'warning',
+                            reason: 'No pending two-factor setup',
                         });
                         return;
                     }
@@ -971,7 +971,7 @@ export const protocolv1 = {
             case 'upload':
                 {
                     if (!packet.file_name || !packet.raw_file) {
-                        server.sendTo(socket, { type: 'error', message: 'Not enough info' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Not enough info' });
                         return;
                     }
                     const clean_b64 = packet.raw_file.replace(/\s+/g, '');
@@ -980,18 +980,18 @@ export const protocolv1 = {
                         clean_b64.length % 4 !== 0 ||
                         !/^[A-Za-z0-9+/]+={0,2}$/.test(clean_b64)
                     ) {
-                        server.sendTo(socket, { type: 'error', message: 'Invalid base64 upload' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Invalid base64 upload' });
                         return;
                     }
                     const buffer = Buffer.from(clean_b64, 'base64');
                     try {
                         const dim = sizeOfImage(buffer);
                         if (!dim.width || !dim.height) {
-                            server.sendTo(socket, { type: 'error', message: 'Invalid image upload' });
+                            server.sendTo(socket, { type: 'warning', reason: 'Invalid image upload' });
                             return;
                         }
                     } catch {
-                        server.sendTo(socket, { type: 'error', message: 'Invalid image upload' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Invalid image upload' });
                         return;
                     }
                     await fs.promises.mkdir(path.join('./uploads', socket.id), {
@@ -1021,7 +1021,7 @@ export const protocolv1 = {
                             'manageUserUploads',
                         );
                         if (!can_manage_uploads) {
-                            server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                            server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                             return;
                         }
                     }
@@ -1042,13 +1042,13 @@ export const protocolv1 = {
                             'manageUserUploads',
                         );
                         if (!can_manage_uploads) {
-                            server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                            server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                             return;
                         }
                     }
                     const disk_path = resolve_user_upload_file(target_user_id, packet.path);
                     if (!disk_path || !fs.existsSync(disk_path)) {
-                        server.sendTo(socket, { type: 'error', message: 'Upload not found' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Upload not found' });
                         return;
                     }
                     await fs.promises.unlink(disk_path);
@@ -1071,7 +1071,7 @@ export const protocolv1 = {
                     } else {
                         const disk_path = resolve_user_upload_file(socket.id, packet.path);
                         if (!disk_path || !fs.existsSync(disk_path)) {
-                            server.sendTo(socket, { type: 'error', message: 'Avatar upload not found' });
+                            server.sendTo(socket, { type: 'warning', reason: 'Avatar upload not found' });
                             return;
                         }
                         user.avatar = packet.path;
@@ -1083,13 +1083,13 @@ export const protocolv1 = {
             case 'set_server_image':
                 {
                     if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
-                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                         return;
                     }
                     if (packet.path !== null) {
                         const disk_path = resolve_any_upload_file(packet.path);
                         if (!disk_path || !fs.existsSync(disk_path)) {
-                            server.sendTo(socket, { type: 'error', message: 'Server image upload not found' });
+                            server.sendTo(socket, { type: 'warning', reason: 'Server image upload not found' });
                             return;
                         }
                     }
@@ -1102,7 +1102,7 @@ export const protocolv1 = {
             case 'set_server_name':
                 {
                     if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
-                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                         return;
                     }
                     server.config.servername = packet.name;
@@ -1113,7 +1113,7 @@ export const protocolv1 = {
             case 'set_server_motd':
                 {
                     if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
-                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                         return;
                     }
                     server.config.servermotd = packet.message;
@@ -1124,7 +1124,7 @@ export const protocolv1 = {
             case 'set_gravatar_fallback':
                 {
                     if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
-                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                         return;
                     }
                     server.config.gravatarfallback = packet.gravatar_fallback ?? undefined;
@@ -1135,7 +1135,7 @@ export const protocolv1 = {
             case 'set_infinite_signup':
                 {
                     if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
-                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                         return;
                     }
                     server.config.infinitesignup = packet.group_name ?? undefined;
@@ -1146,7 +1146,7 @@ export const protocolv1 = {
             case 'set_external_address':
                 {
                     if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
-                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                         return;
                     }
                     server.config.externaldomain = packet.external_domain;
@@ -1158,7 +1158,7 @@ export const protocolv1 = {
             case 'set_plugin_enabled':
                 {
                     if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
-                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                         return;
                     }
                     const next_plugins = new Set(server.pending_restart_config.plugins);
@@ -1177,11 +1177,11 @@ export const protocolv1 = {
             case 'set_storage':
                 {
                     if (!(await server.storage.getAccountPermission(socket.id, 'serverConfig'))) {
-                        server.sendTo(socket, { type: 'error', message: 'Permission denied' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Permission denied' });
                         return;
                     }
                     if (!['json', 'sqlite', 'mysql'].includes(packet.storage)) {
-                        server.sendTo(socket, { type: 'error', message: 'Unsupported storage backend' });
+                        server.sendTo(socket, { type: 'warning', reason: 'Unsupported storage backend' });
                         return;
                     }
                     server.pending_restart_config.storage = packet.storage;

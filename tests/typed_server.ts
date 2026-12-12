@@ -304,8 +304,8 @@ export function connect_test_ws(server: Parameters<typeof requestws>[0]) {
             void chain.close();
             return typed;
         },
-        expectClosed: () => {
-            return chain.expectClosed();
+        expectClosed: (code?: number) => {
+            return chain.expectClosed(code);
         },
     };
     return typed;
