@@ -12,6 +12,16 @@ export const AccountStorage = t.iface([], {
   "email": "string",
   "group": "string",
   "hidden": t.opt("boolean"),
+  "two_factor_secret": t.opt("string"),
+});
+
+export const DeviceTrustStorage = t.iface([], {
+  "conn_uuid": "ConnUUID",
+  "user_id": "UserUUID",
+  "device": "v0_shared_device",
+  "trusted_at": "number",
+  "last_seen": "number",
+  "last_full_2fa_at": "number",
 });
 
 export const RoomStorage = t.iface([], {
@@ -39,6 +49,7 @@ export const str = t.name("string");
 
 const exportedTypeSuite: t.ITypeSuite = {
   AccountStorage,
+  DeviceTrustStorage,
   RoomStorage,
   PermissionsStorage,
   pluginData,

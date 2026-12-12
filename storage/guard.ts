@@ -6,16 +6,18 @@ import {
     type bool,
     type idx,
     type str,
+    type DeviceTrustStorage,
 } from './types.ts';
 import { type StorageInterface } from './interface.ts';
 import { createCheckers } from 'ts-interface-checker';
 import types_iface from './types-ti.ts';
-import { type v1_shared_message_real } from '../protocols/iface/v1/shared.iface.ts';
-import types_v1_shared from '../protocols/iface/v1/shared.iface-ti.ts';
+import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
+import types_v0_shared from '../protocol/iface/v0/shared.iface-ti.ts';
+import types_v1_shared from '../protocol/iface/v1/shared.iface-ti.ts';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { type config } from '../server.ts';
-const checker = createCheckers(types_iface, types_v1_shared);
+import { type config } from '../types.ts';
+const checker = createCheckers(types_iface, types_v0_shared, types_v1_shared);
 
 function is_message(input: unknown): input is v1_shared_message_real {
     checker.v1_shared_message_real.check(input);
@@ -74,6 +76,18 @@ function is_idx(input: unknown): input is idx {
 
 function is_string(input: unknown): input is str {
     checker.str.check(input);
+    return true;
+}
+
+function is_device_trust(input: unknown): input is DeviceTrustStorage {
+    checker.DeviceTrustStorage.check(input);
+    return true;
+}
+
+function is_device_trust_list(input: unknown[]): input is DeviceTrustStorage[] {
+    for (const val of input) {
+        checker.DeviceTrustStorage.check(val);
+    }
     return true;
 }
 
@@ -154,7 +168,7 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
             is_user(details);
             is_string(password);
             if (password.length < 10) {
-                throw new Error("User password MUST be longer then 9 letters");
+                throw new Error("User password MUST be longer than 9 letters");
             }
             if (details.name.length < 3) {
                 throw new Error("User name MUST be longer than 2 characters");
@@ -212,11 +226,11 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
 
         addNewMessage: async function (message) {
             is_message(message);
-            if (!message.roomid) {
+            if (!message.room_id) {
                 throw new Error("Invalid new message without roomid");
             }
 
-            const roomid = message.roomid;
+            const roomid = message.room_id;
             const idx: number | null = await inner.getLastMessageIdx(roomid);
             if (idx == null) {
                 message.idx = 0;
@@ -243,8 +257,8 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
             const prev = await this.getMessage(roomid, messageid);
             await this.updateMessage({
                 text: '*Message Removed*',
-                userid: prev ? prev.userid : null,
-                roomid: roomid,
+                user_id: prev ? prev.user_id : null,
+                room_id: roomid,
                 idx: messageid,
                 img: null,
                 url: null,
@@ -252,7 +266,7 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
                 width: null,
                 tags: [],
                 type: prev ? prev.type : null,
-                username: prev ? prev.username : '',
+                user_name: prev ? prev.user_name : '',
             });
         },
 
@@ -359,6 +373,32 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
             }
             user.password_hash = bcrypt.hashSync(password, 10);
             await inner.updateAccount(user);
+        },
+
+        getDeviceTrust: async function (conn_uuid) {
+            is_string(conn_uuid);
+            const ret = await inner.getDeviceTrust(conn_uuid);
+            if (ret == null) {
+                return null;
+            }
+            is_device_trust(ret);
+            return ret;
+        },
+
+        getDevicesForUser: async function (user_id) {
+            is_string(user_id);
+            const ret = await inner.getDevicesForUser(user_id);
+            is_device_trust_list(ret);
+            return ret;
+        },
+        updateDeviceTrust: async function (record) {
+            is_device_trust(record);
+            await inner.updateDeviceTrust(record);
+        },
+
+        removeDeviceTrust: async function (conn_uuid) {
+            is_string(conn_uuid);
+            await inner.removeDeviceTrust(conn_uuid);
         },
 
         setPluginData: async function (

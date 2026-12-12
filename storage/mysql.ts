@@ -1,10 +1,11 @@
 /* Allow type assertions as Guard must catch runtime discrepancies */
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 /* eslint-disable @typescript-eslint/require-await */
-import mysql, { type RowDataPacket } from 'mysql2/promise';
-import { type pluginData, type AccountStorage, type RoomStorage } from './types.ts';
-import { type v1_shared_message_real } from '../protocols/iface/v1/shared.iface.ts';
+import mysql, { Connection, type RowDataPacket } from 'mysql2/promise';
+import { type pluginData, type AccountStorage, type RoomStorage, type DeviceTrustStorage } from './types.ts';
+import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { type StorageInterface } from './interface.ts';
+import { type v0_shared_device_type } from '../protocol/iface/v0/shared.iface.ts';
 
 type sql_message = {
     idx: number,
@@ -33,7 +34,19 @@ type sql_user = {
     avatar: string | null,
     groupid: string,
     hidden: number,
-}
+    two_factor_secret: string | null,
+};
+
+type sql_device_trust = {
+    conn_uuid: string,
+    user_id: string,
+    device_os: string,
+    device_client: string,
+    device_type: string,
+    trusted_at: number,
+    last_seen: number,
+    last_full_2fa_at: number,
+};
 
 function sqluser_to_user(in_user: sql_user) {
     const account: AccountStorage = {
@@ -44,6 +57,7 @@ function sqluser_to_user(in_user: sql_user) {
         group: in_user.groupid,
         avatar: (in_user.avatar && in_user.avatar.length > 0) ? in_user.avatar : undefined,
         hidden: in_user.hidden == 1 ? true : false,
+        two_factor_secret: (in_user.two_factor_secret && in_user.two_factor_secret.length > 0) ? in_user.two_factor_secret : undefined,
     };
     return account;
 }
@@ -57,24 +71,53 @@ function user_to_sqluser(in_user: AccountStorage) {
         groupid: in_user.group,
         avatar: (in_user.avatar && in_user.avatar.length > 0) ? in_user.avatar : null,
         hidden: in_user.hidden ? 1 : 0,
+        two_factor_secret: (in_user.two_factor_secret && in_user.two_factor_secret.length > 0) ? in_user.two_factor_secret : null,
     }
     return account;
+}
+
+function sqldevice_to_device(row: sql_device_trust): DeviceTrustStorage {
+    return {
+        conn_uuid: row.conn_uuid,
+        user_id: row.user_id,
+        device: {
+            os: row.device_os,
+            client: row.device_client,
+            type: row.device_type as v0_shared_device_type,
+        },
+        trusted_at: Number(row.trusted_at),
+        last_seen: Number(row.last_seen),
+        last_full_2fa_at: Number(row.last_full_2fa_at),
+    };
+}
+
+function device_to_sqldevice(rec: DeviceTrustStorage): sql_device_trust {
+    return {
+        conn_uuid: rec.conn_uuid,
+        user_id: rec.user_id,
+        device_os: rec.device.os,
+        device_client: rec.device.client,
+        device_type: rec.device.type,
+        trusted_at: rec.trusted_at,
+        last_seen: rec.last_seen,
+        last_full_2fa_at: rec.last_full_2fa_at,
+    };
 }
 
 function sqlmessage_to_message(in_msg: sql_message) {
     const tags: unknown = JSON.parse(in_msg.tags ? in_msg.tags : "[]");
     const message: v1_shared_message_real = {
-        roomid: in_msg.roomid,
+        room_id: in_msg.roomid,
         idx: in_msg.idx,
         text: in_msg.text ? in_msg.text : "",
         img: in_msg.img,
         url: in_msg.url,
         height: null,
         width: null,
-        userid: in_msg.userid,
+        user_id: in_msg.userid,
         tags: tags as string[],
         type: in_msg.type,
-        username: in_msg.username ? in_msg.username : ""
+        user_name: in_msg.username ? in_msg.username : ""
     }
     return message;
 }
@@ -106,11 +149,11 @@ function message_to_sqlmessage(in_msg: v1_shared_message_real) {
     }
     const message: sql_message = {
         idx: in_msg.idx,
-        roomid: in_msg.roomid,
+        roomid: in_msg.room_id,
         text: in_msg.text,
         url: in_msg.url,
-        userid: in_msg.userid,
-        username: in_msg.username,
+        userid: in_msg.user_id,
+        username: in_msg.user_name,
         type: in_msg.type,
         tags,
         img: in_msg.img,
@@ -126,6 +169,48 @@ export async function mysqlstorage(user: string, password: string, database: str
     };
     const conn = await mysql.createConnection(cred);
     conn.config.namedPlaceholders = true;
+
+    const mysql_migrations: Array<{ version: number; up: (c: Connection) => Promise<void> }> = [
+        {
+            version: 1,
+            up: async (c) => {
+                await c.execute('CREATE TABLE IF NOT EXISTS user (id UUID NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, passwordhash TEXT NOT NULL, avatar TEXT, groupid TEXT NOT NULL, hidden BOOL NOT NULL)');
+                await c.execute('CREATE TABLE IF NOT EXISTS messages (idx INTEGER NOT NULL, roomid UUID NOT NULL, text TEXT, url TEXT, userid UUID, username TEXT, type TEXT, tags TEXT, img TEXT)');
+                await c.execute('CREATE TABLE IF NOT EXISTS room (id UUID NOT NULL UNIQUE, name TEXT NOT NULL, type TEXT NOT NULL, position INT NOT NULL)');
+                await c.execute('CREATE TABLE IF NOT EXISTS permission (perm TEXT NOT NULL, groupid TEXT NOT NULL)');
+                await c.execute('CREATE TABLE IF NOT EXISTS signup (groupid TEXT NOT NULL, id TEXT NOT NULL UNIQUE)');
+                await c.execute('CREATE TABLE IF NOT EXISTS plugin (plugin_name VARCHAR(255) NOT NULL, keyName VARCHAR(255) NOT NULL, value MEDIUMTEXT NOT NULL, PRIMARY KEY (plugin_name, keyName))');
+            },
+        },
+        {
+            version: 2,
+            up: async (c) => {
+                await c.execute('ALTER TABLE user ADD COLUMN two_factor_secret TEXT');
+                await c.execute('CREATE TABLE IF NOT EXISTS device_trust (conn_uuid VARCHAR(64) PRIMARY KEY, user_id UUID NOT NULL, device_os TEXT NOT NULL, device_client TEXT NOT NULL, device_type VARCHAR(32) NOT NULL, trusted_at BIGINT NOT NULL, last_seen BIGINT NOT NULL, last_full_2fa_at BIGINT NOT NULL)');
+            },
+        },
+    ];
+    async function run_mysql_migrations() {
+        if (wipe) {
+            await conn.execute("DROP DATABASE IF EXISTS " + database);
+        }
+        console.log("Creating Database : " + database);
+        await conn.execute("CREATE DATABASE IF NOT EXISTS " + database);
+        await conn.execute("USE " + database);
+        await conn.execute('CREATE TABLE IF NOT EXISTS schema_migrations (version INT PRIMARY KEY, applied_at BIGINT NOT NULL)');
+        const [rows] = await conn.execute<RowDataPacket[]>('SELECT COALESCE(MAX(version), 0) AS current FROM schema_migrations');
+        const current = rows.length > 0 ? Number(rows[0]['current']) : 0;
+        for (const migration of mysql_migrations) {
+            if (migration.version > current) {
+                await migration.up(conn);
+                await conn.execute(
+                    'INSERT INTO schema_migrations (version, applied_at) VALUES (:version, :applied_at)',
+                    { version: migration.version, applied_at: Date.now() },
+                );
+            }
+        }
+    }
+    await run_mysql_migrations();
 
     async function create_tables() {
         /* Create tables */
@@ -197,8 +282,8 @@ export async function mysqlstorage(user: string, password: string, database: str
 
         createAccount: async function (details: AccountStorage, _password: string) {
             await conn.execute('INSERT INTO user' +
-                '( id,  name,  email,  passwordHash,  avatar,  groupid,  hidden) VALUES' +
-                '(:id, :name ,:email, :passwordHash, :avatar, :groupid, :hidden)',
+                '( id,  name,  email,  passwordHash,  avatar,  groupid,  hidden,  two_factor_secret) VALUES' +
+                '(:id, :name ,:email, :passwordHash, :avatar, :groupid, :hidden, :two_factor_secret)',
                 user_to_sqluser(details)
             );
         },
@@ -208,7 +293,7 @@ export async function mysqlstorage(user: string, password: string, database: str
         },
 
         updateAccount: async function (details: AccountStorage) {
-            await conn.execute('UPDATE user SET name = :name, avatar = :avatar, groupid = :groupid, passwordHash = :passwordHash, hidden = :hidden WHERE id = :id ', user_to_sqluser(details));
+            await conn.execute('UPDATE user SET name = :name, avatar = :avatar, groupid = :groupid, passwordHash = :passwordHash, hidden = :hidden, two_factor_secret = :two_factor_secret WHERE id = :id ', user_to_sqluser(details));
         },
 
         updateRoom: async function (details: RoomStorage) {
@@ -217,6 +302,34 @@ export async function mysqlstorage(user: string, password: string, database: str
 
         removeAccount: async function (id: string) {
             await conn.execute('DELETE FROM user WHERE id = :id', { id });
+            await conn.execute('DELETE FROM device_trust WHERE user_id = :id', { id });
+        },
+
+        getDeviceTrust: async function (conn_uuid: string) {
+            const [rows] = await conn.execute<RowDataPacket[]>(
+                'SELECT * FROM device_trust WHERE conn_uuid = :conn_uuid',
+                { conn_uuid },
+            );
+            return rows.length === 1 ? sqldevice_to_device(rows[0] as sql_device_trust) : null;
+        },
+
+        getDevicesForUser: async function (user_id: string) {
+            const [rows] = await conn.execute<RowDataPacket[]>(
+                'SELECT * FROM device_trust WHERE user_id = :user_id',
+                { user_id },
+            );
+            return rows.map((row) => sqldevice_to_device(row as sql_device_trust));
+        },
+
+        updateDeviceTrust: async function (record: DeviceTrustStorage) {
+            await conn.execute(
+                'REPLACE INTO device_trust (conn_uuid, user_id, device_os, device_client, device_type, trusted_at, last_seen, last_full_2fa_at) VALUES (:conn_uuid, :user_id, :device_os, :device_client, :device_type, :trusted_at, :last_seen, :last_full_2fa_at)',
+                device_to_sqldevice(record),
+            );
+        },
+
+        removeDeviceTrust: async function (conn_uuid: string) {
+            await conn.execute('DELETE FROM device_trust WHERE conn_uuid = :conn_uuid', { conn_uuid });
         },
 
         removeRoom: async function (id: string) {

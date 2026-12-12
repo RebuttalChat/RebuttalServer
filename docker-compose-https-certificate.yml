@@ -2,7 +2,8 @@ services:
     rebuttal-server:
         image: triggerhapp/rebuttal:main # Use latest git
         volumes:
-            - './data:/data' # Both JSON and SQLite storage need a storage directory
+            - './data:/app/data' # Both JSON and SQLite storage need a storage directory
+            - './config.json:/app/config.json'
             - './key.pem:/key.pem'
             - './cert.pen:/cert.pem' # Assuming you have a valid domain key & cert
         ports:

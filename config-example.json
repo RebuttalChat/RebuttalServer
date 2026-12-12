@@ -2,6 +2,7 @@
     "storage": "json",
     "port": 9000,
     "servername": "Rebuttal",
+    "servermotd": "Welcome to the server!",
     "serverimg": "img/logo.svg",
     "gravatarfallback": "monsterid",
     "plugins": ["webhook"],

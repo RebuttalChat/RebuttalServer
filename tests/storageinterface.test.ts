@@ -22,7 +22,7 @@ if (process.env.TEST_MYSQL) {
 
 describe.each(backends_to_test)('storage handles data', (sname, storage_promise) => {
     it('Storage ' + sname + ' holds user data correctly', async () => {
-        expect.assertions(8);
+        expect.assertions(10);
         const storage = create_storage_guard(await storage_promise(), {
             storage: 'json',
             plugins: []
@@ -31,9 +31,10 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
 
         const user_uuid = uuidv4();
         const user_uuid2 = uuidv4();
+        const user_uuid3 = uuidv4();
         const password: string = uuidv4();
 
-        // Create user
+        // Create users
         await storage.createAccount({
             id: user_uuid,
             name: 'test',
@@ -47,6 +48,14 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
             name: 'toast',
             password_hash: "",
             email: 'toast@example.com',
+            group: 'user',
+        }, password);
+
+        await storage.createAccount({
+            id: user_uuid3,
+            name: 'third',
+            password_hash: '',
+            email: 'third@example.com',
             group: 'user',
         }, password);
 
@@ -71,12 +80,19 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         expect(returned_user).toHaveProperty('name', 'test');
         expect(returned_user).toHaveProperty('id', user_uuid);
 
-        // Delete user
+        // Delete first user and ensure subsequent users remain intact and deleted user cannot log in
         await storage.removeAccount(user_uuid);
         expect(await storage.getAccountByID(user_uuid)).toBeNull();
+        expect(
+            await storage.getAccountByLogin('testuser@example.com', password),
+        ).toBeNull();
         expect(await storage.getAccountByID(user_uuid2)).toHaveProperty(
             'name',
             'toast',
+        );
+        expect(await storage.getAccountByID(user_uuid3)).toHaveProperty(
+            'name',
+            'third',
         );
         expect(await storage.getAllAccounts()).toMatchObject([
             {
@@ -84,6 +100,14 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
                 group: 'user',
                 id: user_uuid2,
                 name: 'toast',
+                // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+                password_hash: expect.anything(),
+            },
+            {
+                email: 'third@example.com',
+                group: 'user',
+                id: user_uuid3,
+                name: 'third',
                 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
                 password_hash: expect.anything(),
             },
@@ -142,10 +166,10 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         const user_uuid = uuidv4();
         for (let count = 0; count < 20; count++) {
             await storage.addNewMessage({
-                roomid: room_uuid,
+                room_id: room_uuid,
                 text: ' Message ' + count,
-                userid: user_uuid,
-                username: 'userName',
+                user_id: user_uuid,
+                user_name: 'userName',
                 tags: [],
                 url: null,
                 type: null,
@@ -161,7 +185,7 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         let messages = await storage.getTextForRoom(room_uuid, segment);
         expect(messages).toHaveLength(5);
         for (const message of messages) {
-            expect(message.userid).toBe(user_uuid);
+            expect(message.user_id).toBe(user_uuid);
             expect(message.text).toContain(' Message ');
             expect(message.url).toBeFalsy();
             expect(message.type).toBeFalsy();
@@ -180,11 +204,11 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
 
         expect(messages[1]).toMatchObject({
             idx: 16,
-            roomid: room_uuid,
+            room_id: room_uuid,
             tags: [],
             text: 'A whole new meaning',
-            userid: user_uuid,
-            username: 'userName',
+            user_id: user_uuid,
+            user_name: 'userName',
             url: null,
             img: null,
             type: null,
@@ -199,23 +223,23 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
 
         expect(messages[1]).toMatchObject({
             idx: 16,
-            roomid: room_uuid,
+            room_id: room_uuid,
             tags: [],
             text: 'A whole new meaning',
-            userid: user_uuid,
-            username: 'userName',
+            user_id: user_uuid,
+            user_name: 'userName',
         });
         expect(messages[0]).toMatchObject({
             idx: 15,
             text: '*Message Removed*',
-            userid: user_uuid,
+            user_id: user_uuid,
         });
 
         expect(await storage.getMessage(uuidv4(), 0)).toBeNull();
         expect(await storage.getMessage(room_uuid, 10000)).toBeNull();
         expect(await storage.getMessage(room_uuid, 15)).toMatchObject({
             text: '*Message Removed*',
-            userid: user_uuid,
+            user_id: user_uuid,
         });
         await storage.exit();
     });
@@ -526,4 +550,78 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         ).toBeNull();
         await storage.exit();
     });
+    it('Storage ' + sname + ' stores are retreives 2FA details', async () => {
+        const storage = create_storage_guard(await storage_promise(), {
+            storage: 'json',
+            plugins: [],
+        });
+        expect.assertions(8);
+        const user_uuid = uuidv4();
+        const conn_uuid1 = uuidv4();
+        const conn_uuid2 = uuidv4();
+        await storage.createAccount({
+            id: user_uuid,
+            name: 'twofauser',
+            password_hash: '',
+            email: 'twofa@example.com',
+            group: 'user',
+            two_factor_secret: 'JBSWY3DPEHPK3PXP',
+        }, 'supersecurepassword');
+
+        const fetched = await storage.getAccountByID(user_uuid);
+        expect(fetched).toMatchObject({
+            id: user_uuid,
+            two_factor_secret: 'JBSWY3DPEHPK3PXP',
+        });
+
+        const now = Date.now();
+        await storage.updateDeviceTrust({
+            conn_uuid: conn_uuid1,
+            user_id: user_uuid,
+            device: { os: 'Linux', client: 'RebuttalWeb', type: 'desktop' },
+            trusted_at: now,
+            last_seen: now,
+            last_full_2fa_at: now,
+        });
+        await storage.updateDeviceTrust({
+            conn_uuid: conn_uuid2,
+            user_id: user_uuid,
+            device: { os: 'Android', client: 'RebuttalMobile', type: 'mobile' },
+            trusted_at: now,
+            last_seen: now,
+            last_full_2fa_at: now,
+        });
+
+        expect(await storage.getDeviceTrust(conn_uuid1)).toMatchObject({
+            conn_uuid: conn_uuid1,
+            user_id: user_uuid,
+            device: { os: 'Linux', client: 'RebuttalWeb', type: 'desktop' },
+        });
+        expect(await storage.getDeviceTrust(uuidv4())).toBeNull();
+        expect(await storage.getDevicesForUser(user_uuid)).toHaveLength(2);
+
+        // Update existing device trust record
+        await storage.updateDeviceTrust({
+            conn_uuid: conn_uuid1,
+            user_id: user_uuid,
+            device: { os: 'Linux', client: 'RebuttalWeb', type: 'desktop' },
+            trusted_at: now,
+            last_seen: now + 5000,
+            last_full_2fa_at: now + 5000,
+        });
+        expect(await storage.getDeviceTrust(conn_uuid1)).toMatchObject({
+            last_seen: now + 5000,
+        });
+
+        // Remove single device
+        await storage.removeDeviceTrust(conn_uuid1);
+        expect(await storage.getDeviceTrust(conn_uuid1)).toBeNull();
+        expect(await storage.getDevicesForUser(user_uuid)).toHaveLength(1);
+
+        // Removing account cascades to remaining device trust records
+        await storage.removeAccount(user_uuid);
+        expect(await storage.getDevicesForUser(user_uuid)).toHaveLength(0);
+        await storage.exit();
+    });
+
 });

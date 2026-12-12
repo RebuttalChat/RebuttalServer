@@ -1,4 +1,4 @@
-import { type rebuttal } from '../server.ts';
+import { type rebuttal } from '../types.ts';
 
 export interface pluginInterface {
     plugin_name: string;

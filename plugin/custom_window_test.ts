@@ -1,14 +1,14 @@
 /* eslint-disable @typescript-eslint/require-await */
 import { type pluginInterface } from './interface.ts';
 import { event, priority } from '../events.ts';
-import { type rebuttal } from '../server.ts';
-import { type v1_shared_custom_window } from '../protocols/iface/v1/shared.iface.ts';
+import { type rebuttal } from '../types.ts';
+import { type v1_shared_custom_window } from '../protocol/iface/v1/shared.iface.ts';
 
 const window_id_const = 'test-activity-window';
 
 function build_test_window(last_action: string): v1_shared_custom_window {
     return {
-        windowid: window_id_const,
+        window_id: window_id_const,
         title: 'Custom Window Test Plugin',
         width: 440,
         body: {
@@ -41,13 +41,13 @@ function build_test_window(last_action: string): v1_shared_custom_window {
                 id: 'btn_cancel',
                 label: 'Cancel',
                 style: 'default',
-                closeWindow: true,
+                close_window: true,
             },
             {
                 id: 'btn_submit',
                 label: 'Submit',
                 style: 'suggested',
-                closeWindow: true,
+                close_window: true,
             },
         ],
     };
@@ -75,7 +75,7 @@ export const custom_window_test_plugin: pluginInterface = {
                 `[custom_window_test] presenting window to user=${user_uuid}: ${action_text}`,
             );
             server.sendToID(user_uuid, {
-                type: 'presentcustomwindow',
+                type: 'present_custom_window',
                 window: build_test_window(action_text),
             });
         };

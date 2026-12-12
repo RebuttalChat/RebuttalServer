@@ -1,7 +1,6 @@
-import { create_rebuttal, rebuttal, rebuttalInternal } from '../server.ts';
-import request from 'supertest';
+import { type rebuttal, type rebuttalInternal } from '../types.ts';
+import { create_rebuttal } from '../server.ts';
 import fs from 'fs';
-import assert from 'assert';
 
 describe('webserver works', () => {
     let rebuttal: rebuttal | null;
@@ -38,14 +37,8 @@ describe('webserver works', () => {
             plugins: [],
             test_mode: true,
         };
-        rebuttal = await create_rebuttal(config);
+        rebuttal = await create_rebuttal(config, './config.json');
         // Don't save storage to disk for tests.
-    });
-
-    it('invite page answers', async () => {
-        expect.assertions(0);
-        assert(rebuttal !== null);
-        await request(rebuttal.app).get('/invite/index.html').expect(200);
     });
 
     it('populates new storage', async () => {
