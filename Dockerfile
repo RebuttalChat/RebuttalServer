@@ -26,7 +26,6 @@ COPY --from=webapp /app/webapp/dist ./webapp/dist
 COPY index.ts server.ts events.ts types.ts totp.ts config.ts tsconfig.json package.json ./
 COPY plugin/ ./plugin
 COPY handler/ ./handler
-COPY invite/ ./invite
 EXPOSE 9000
 RUN mkdir -p /app/uploads && chown -R node:node /app
 USER node
