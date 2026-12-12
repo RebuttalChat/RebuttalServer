@@ -150,7 +150,7 @@ function build_webhook_window(
         });
     }
 
-    const body_children: v1_shared_ui_node[] = [];
+    const body_children: v1_shared_ui_node[] = [...section_children];
 
     if (status_text) {
         body_children.push({
