@@ -67,8 +67,6 @@ export async function create_rebuttal(config: config, config_path: string) {
         next();
     });
 
-
-    app.use('/invite', express.static('invite'));
     app.use(
         '/uploads',
         express.static('./uploads', {

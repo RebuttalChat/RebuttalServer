@@ -168,7 +168,7 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
             is_user(details);
             is_string(password);
             if (password.length < 10) {
-                throw new Error("User password MUST be longer then 9 letters");
+                throw new Error("User password MUST be longer than 9 letters");
             }
             if (details.name.length < 3) {
                 throw new Error("User name MUST be longer than 2 characters");

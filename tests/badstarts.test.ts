@@ -4,7 +4,7 @@ describe("server can't start", () => {
     it('fails to start without storage', async () => {
         expect.assertions(1);
         const promise = async () => {
-            await create_rebuttal({ storage: 'carrierpidgeon', plugins: [] });
+            await create_rebuttal({ storage: 'carrierpidgeon', plugins: [] }, './config.json');
         };
         await expect(promise).rejects.toThrow('no storage');
     });
@@ -15,7 +15,7 @@ describe("server can't start", () => {
             await create_rebuttal({
                 storage: 'json',
                 plugins: ['notinstalled'],
-            });
+            }, './config.json');
         };
         await expect(promise).rejects.toThrow('unknown plugin');
     });
@@ -27,7 +27,7 @@ describe("server can't start", () => {
                 storage: 'json',
                 keypath: '/root/keyfile.please.dont.be.here',
                 plugins: [],
-            });
+            }, './config.json');
         };
         await expect(promise).rejects.toThrow('key file not found');
     });
@@ -39,7 +39,7 @@ describe("server can't start", () => {
                 storage: 'json',
                 certpath: '/root/certfile.please.dont.be.here',
                 plugins: [],
-            });
+            }, './config.json');
         };
         await expect(promise).rejects.toThrow('cert file not found');
     });
