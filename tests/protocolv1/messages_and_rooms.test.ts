@@ -37,18 +37,30 @@ describe('protocol v1 text', () => {
             .connect_v1()
             .sendJson({
                 type: 'message',
-                file_name: null,
-                raw_file: null,
+                req_id: 'msg-1',
                 room_id: room.id,
-                message: { text: 'test text', tags: [], url: null },
+                message: {
+                    text: 'test text',
+                    tags: [],
+                    url: [],
+                    attachment: [],
+                    reply: [],
+                },
             })
-            .waitForJson(
-                (reply) =>
-                    reply.type === 'send_message' &&
-                    reply.room_id === room.id &&
-                    reply.message.text === 'test text',
+            .waitForAllJson(
+                [
+                    (reply) =>
+                        reply.type === 'message_receipt' &&
+                        reply.req_id === 'msg-1' &&
+                        reply.ref?.room_id === room.id,
+                    (reply) =>
+                        reply.type === 'send_message' &&
+                        reply.message.ref.room_id === room.id &&
+                        reply.message.text === 'test text',
+                ],
                 { timeout: 1000 },
             )
+
             .close()
             .expectClosed();
     });
@@ -87,31 +99,43 @@ describe('protocol v1 text', () => {
                         return false;
                     }
                     expect(reply.messages[0]).toEqual({
-                        room_id: room_prefilled.id,
+                        ref: {
+                            room_id: room_prefilled.id,
+                            idx: 0,
+                        },
                         user_id: user.id,
                         text: 'Message 0',
                         user_name: user.name,
                         tags: [],
-                        url: null,
+                        url: [],
+                        attachment: [],
+                        reply: [],
+                        reacts: {},
                         type: null,
-                        img: null,
-                        idx: 0,
-                        width: null,
-                        height: null,
+                        img: '',
+                        created_at: 0,
+                        edited_at: null,
                     });
                     expect(reply.messages[4]).toEqual({
-                        room_id: room_prefilled.id,
+                        ref: {
+                            room_id: room_prefilled.id,
+                            idx: 4,
+                        },
                         user_id: user.id,
                         text: 'Message 4',
                         user_name: user.name,
                         tags: [],
-                        url: null,
+                        url: [],
+                        attachment: [],
+                        reply: [],
+                        reacts: {},
                         type: null,
-                        img: null,
-                        idx: 4,
-                        width: null,
-                        height: null,
+                        img: '',
+                        created_at: 0,
+                        edited_at: null,
                     });
+
+
                     return true;
                 },
                 { timeout: 1000 },
@@ -169,9 +193,11 @@ describe('protocol v1 text', () => {
             .sendJson({
                 type: 'update_message',
                 message: {
+                    ref: {
+                        idx: 0,
+                        room_id: room_prefilled.id,
+                    },
                     text: 'test text',
-                    idx: 0,
-                    room_id: room_prefilled.id,
                 },
             })
             .waitForJson(
@@ -188,8 +214,10 @@ describe('protocol v1 text', () => {
             .connect_v1()
             .sendJson({
                 type: 'remove_message',
-                room_id: room_prefilled.id,
-                message_id: 0,
+                ref: {
+                    room_id: room_prefilled.id,
+                    idx: 0,
+                },
             })
             .waitForJson(
                 (reply) =>
@@ -203,26 +231,141 @@ describe('protocol v1 text', () => {
 
     it('sending an image to a text room', async () => {
         expect.assertions(0);
+        let uploaded_path = '';
+        await fx
+            .connect_v1()
+            .sendJson({
+                type: 'upload',
+                req_id: 'img-upload-1',
+                raw_file: fs.readFileSync('./tests/white.b64').toString().trim(),
+                file_name: 'white.png',
+            })
+            .waitForJson(
+                (reply) => {
+                    if (reply.type !== 'upload_receipt' || reply.req_id !== 'img-upload-1' || !reply.upload) {
+                        return false;
+                    }
+                    uploaded_path = reply.upload.path;
+                    return true;
+                },
+                { timeout: 1000 },
+            )
+            .sendJson(() => ({
+                type: 'message',
+                req_id: 'img-msg-1',
+                room_id: room.id,
+                message: {
+                    text: 'test text',
+                    tags: [],
+                    url: [],
+                    attachment: [{ type: 'image/*', url: uploaded_path }],
+                    reply: [],
+                },
+            }))
+            .waitForJson(
+                (reply) =>
+                    reply.type === 'send_message' &&
+                    reply.message.ref.room_id === room.id &&
+                    reply.message.text === 'test text' &&
+                    reply.message.attachment.length === 1 &&
+                    reply.message.attachment[0].url === uploaded_path,
+                { timeout: 1000 },
+            )
+            .close()
+            .expectClosed();
+    });
+
+    it('replys remain stable across parent edits and deletions', async () => {
+        expect.hasAssertions();
+        const parent_ref = { room_id: room_prefilled.id, idx: 0 };
+        const second_parent_ref = { room_id: room_prefilled.id, idx: 2 };
+        let reply_idx = -1;
+
         await fx
             .connect_v1()
             .sendJson({
                 type: 'message',
-                room_id: room.id,
-                message: { text: 'test text', tags: [], url: null },
-                raw_file: fs.readFileSync('./tests/white.b64').toString(),
-                file_name: 'white.png',
+                req_id: 'reply-msg-1',
+                room_id: room_prefilled.id,
+                message: {
+                    text: 'replying to two messages',
+                    tags: [],
+                    url: [],
+                    attachment: [],
+                    reply: [parent_ref, second_parent_ref],
+                },
             })
             .waitForJson(
-                (reply) =>
-                    reply.type === 'send_message' &&
-                    reply.room_id === room.id &&
-                    reply.message.text === 'test text' &&
-                    reply.message.img !== null &&
-                    reply.message.img.startsWith('/uploads/' + user.id + '/whitepng') &&
-                    reply.message.width === 128 &&
-                    reply.message.height === 128,
+                (reply) => {
+                    if (
+                        reply.type !== 'message_receipt' ||
+                        reply.req_id !== 'reply-msg-1' ||
+                        !reply.ref
+                    ) {
+                        return false;
+                    }
+                    reply_idx = reply.ref.idx;
+                    return true;
+                },
                 { timeout: 1000 },
             )
+            .waitForJson(
+                (reply) => {
+                    if (
+                        reply.type !== 'send_message' ||
+                        reply.message.ref.idx !== reply_idx
+                    ) {
+                        return false;
+                    }
+                    expect(reply.message.reply).toEqual([parent_ref, second_parent_ref]);
+                    return true;
+                },
+                { timeout: 1000 },
+            )
+            // Edit parent message idx 0 and remove parent message idx 2
+            .sendJson({
+                type: 'update_message',
+                message: {
+                    ref: parent_ref,
+                    text: 'edited parent message',
+                },
+            })
+            .waitForJson(
+                (reply) => reply.type === 'update_text' && reply.room_id === room_prefilled.id,
+                { timeout: 1000 },
+            )
+            .sendJson({
+                type: 'remove_message',
+                ref: {
+                    room_id: second_parent_ref.room_id,
+                    idx: second_parent_ref.idx,
+                },
+            })
+            .waitForJson(
+                (reply) => reply.type === 'update_text' && reply.room_id === room_prefilled.id,
+                { timeout: 1000 },
+            )
+            .sendJson({
+                type: 'get_messages',
+                room_id: room_prefilled.id,
+                segment: undefined,
+            })
+
+            .waitForJson(
+                (reply) => {
+                    if (reply.type !== 'update_text' || reply.room_id !== room_prefilled.id) {
+                        return false;
+                    }
+                    const saved_reply = reply.messages.find((m) => m.ref.idx === reply_idx);
+                    if (!saved_reply) {
+                        return false;
+                    }
+                    expect(saved_reply.reply).toEqual([parent_ref, second_parent_ref]);
+                    return true;
+                },
+                { timeout: 1000 },
+            )
+
             .close()
             .expectClosed();
     });

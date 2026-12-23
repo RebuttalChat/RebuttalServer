@@ -2,28 +2,47 @@
 /* eslint-disable @typescript-eslint/consistent-type-assertions */
 /* eslint-disable @typescript-eslint/require-await */
 import mysql, { Connection, type RowDataPacket } from 'mysql2/promise';
-import { type pluginData, type AccountStorage, type RoomStorage, type DeviceTrustStorage } from './types.ts';
+import {
+    type pluginData,
+    type AccountStorage,
+    type RoomStorage,
+    type DeviceTrustStorage,
+} from './types.ts';
 import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { type StorageInterface } from './interface.ts';
 import { type v0_shared_device_type } from '../protocol/iface/v0/shared.iface.ts';
+import {
+    parse_string_list,
+    parse_attachments,
+    parse_replies,
+    parse_reacts,
+} from './parse.ts';
 
 type sql_message = {
     idx: number,
     roomid: string,
-    text: string | null,
-    url: string | null,
+    text: string,
+    url: string,
     userid: string | null,
-    username: string | null,
+    username: string,
     type: string | null,
-    tags: string | null,
-    img: string | null,
-}
+    tags: string,
+    img: string,
+    attachment: string | null,
+    reply: string | null,
+    reacts: string | null,
+    created_at: number | null,
+    edited_at: number | null,
+};
+
 
 type sql_room = {
     name: string,
     type: string,
     id: string,
     position: number,
+    owner: string | null,
+    members: string | null,
 }
 
 type sql_user = {
@@ -35,6 +54,7 @@ type sql_user = {
     groupid: string,
     hidden: number,
     two_factor_secret: string | null,
+    public_seen: number | null,
 };
 
 type sql_device_trust = {
@@ -58,6 +78,7 @@ function sqluser_to_user(in_user: sql_user) {
         avatar: (in_user.avatar && in_user.avatar.length > 0) ? in_user.avatar : undefined,
         hidden: in_user.hidden == 1 ? true : false,
         two_factor_secret: (in_user.two_factor_secret && in_user.two_factor_secret.length > 0) ? in_user.two_factor_secret : undefined,
+        public_seen: in_user.public_seen === null ? true : Number(in_user.public_seen) === 1,
     };
     return account;
 }
@@ -72,9 +93,11 @@ function user_to_sqluser(in_user: AccountStorage) {
         avatar: (in_user.avatar && in_user.avatar.length > 0) ? in_user.avatar : null,
         hidden: in_user.hidden ? 1 : 0,
         two_factor_secret: (in_user.two_factor_secret && in_user.two_factor_secret.length > 0) ? in_user.two_factor_secret : null,
-    }
+        public_seen: in_user.public_seen === false ? 0 : 1,
+    };
     return account;
 }
+
 
 function sqldevice_to_device(row: sql_device_trust): DeviceTrustStorage {
     return {
@@ -104,22 +127,44 @@ function device_to_sqldevice(rec: DeviceTrustStorage): sql_device_trust {
     };
 }
 
-function sqlmessage_to_message(in_msg: sql_message) {
-    const tags: unknown = JSON.parse(in_msg.tags ? in_msg.tags : "[]");
-    const message: v1_shared_message_real = {
-        room_id: in_msg.roomid,
-        idx: in_msg.idx,
-        text: in_msg.text ? in_msg.text : "",
-        img: in_msg.img,
-        url: in_msg.url,
-        height: null,
-        width: null,
-        user_id: in_msg.userid,
-        tags: tags as string[],
-        type: in_msg.type,
-        user_name: in_msg.username ? in_msg.username : ""
-    }
-    return message;
+function sqlmessage_to_message(in_message: sql_message): v1_shared_message_real {
+    return {
+        ref: {
+            room_id: in_message.roomid,
+            idx: in_message.idx,
+        },
+        text: in_message.text,
+        url: parse_string_list(in_message.url),
+        user_id: in_message.userid,
+        user_name: in_message.username,
+        type: in_message.type,
+        tags: parse_string_list(in_message.tags),
+        img: in_message.img ?? '',
+        attachment: parse_attachments(in_message.attachment),
+        reply: parse_replies(in_message.reply),
+        reacts: parse_reacts(in_message.reacts),
+        created_at: in_message.created_at ?? 0,
+        edited_at: in_message.edited_at ?? null,
+    };
+}
+
+function message_to_sqlmessage(in_message: v1_shared_message_real): sql_message {
+    return {
+        idx: in_message.ref.idx,
+        roomid: in_message.ref.room_id,
+        text: in_message.text,
+        url: JSON.stringify(in_message.url),
+        userid: in_message.user_id,
+        username: in_message.user_name,
+        type: in_message.type,
+        tags: JSON.stringify(in_message.tags),
+        img: in_message.img,
+        attachment: JSON.stringify(in_message.attachment),
+        reply: JSON.stringify(in_message.reply),
+        reacts: JSON.stringify(in_message.reacts),
+        created_at: in_message.created_at,
+        edited_at: in_message.edited_at,
+    };
 }
 
 function room_to_sqlroom(in_room: RoomStorage) {
@@ -128,7 +173,9 @@ function room_to_sqlroom(in_room: RoomStorage) {
         type: in_room.type,
         id: in_room.id,
         position: in_room.position,
-    }
+        owner: in_room.owner ?? null,
+        members: JSON.stringify(in_room.members ?? []),
+    };
     return out_room;
 }
 
@@ -138,27 +185,10 @@ function sqlroom_to_room(in_room: sql_room) {
         name: in_room.name,
         type: in_room.type,
         position: in_room.position,
-    }
-    return out_room;
-}
-
-function message_to_sqlmessage(in_msg: v1_shared_message_real) {
-    const tags = JSON.stringify(in_msg.tags);
-    if (in_msg.idx == null) {
-        throw new Error("SQL Messages may not have a null index");
-    }
-    const message: sql_message = {
-        idx: in_msg.idx,
-        roomid: in_msg.room_id,
-        text: in_msg.text,
-        url: in_msg.url,
-        userid: in_msg.user_id,
-        username: in_msg.user_name,
-        type: in_msg.type,
-        tags,
-        img: in_msg.img,
+        owner: in_room.owner && in_room.owner.length > 0 ? in_room.owner : undefined,
+        members: in_room.members ? parse_string_list(in_room.members) : [],
     };
-    return message;
+    return out_room;
 }
 
 export async function mysqlstorage(user: string, password: string, database: string, host: string, wipe: boolean) {
@@ -189,6 +219,46 @@ export async function mysqlstorage(user: string, password: string, database: str
                 await c.execute('CREATE TABLE IF NOT EXISTS device_trust (conn_uuid VARCHAR(64) PRIMARY KEY, user_id UUID NOT NULL, device_os TEXT NOT NULL, device_client TEXT NOT NULL, device_type VARCHAR(32) NOT NULL, trusted_at BIGINT NOT NULL, last_seen BIGINT NOT NULL, last_full_2fa_at BIGINT NOT NULL)');
             },
         },
+        {
+            version: 3,
+            up: async (c) => {
+                await c.execute('ALTER TABLE user ADD COLUMN public_seen BOOL DEFAULT TRUE');
+                await c.execute('ALTER TABLE room ADD COLUMN owner UUID');
+                await c.execute('ALTER TABLE room ADD COLUMN members MEDIUMTEXT');
+                await c.execute('ALTER TABLE messages ADD COLUMN attachment MEDIUMTEXT');
+                await c.execute('ALTER TABLE messages ADD COLUMN reply MEDIUMTEXT');
+                await c.execute('ALTER TABLE messages ADD COLUMN reacts MEDIUMTEXT');
+                await c.execute('ALTER TABLE messages ADD COLUMN created_at BIGINT DEFAULT 0');
+                await c.execute('ALTER TABLE messages ADD COLUMN edited_at BIGINT');
+                await c.execute('CREATE TABLE IF NOT EXISTS seen_markers (user_id UUID NOT NULL, room_id UUID NOT NULL, idx INT NOT NULL, PRIMARY KEY (user_id, room_id))');
+
+                const [msg_rows] = await c.execute<RowDataPacket[]>(
+                    'SELECT idx, roomid, url, userid, img FROM messages',
+                );
+                for (const raw_row of msg_rows) {
+                    const row = raw_row as sql_message;
+                    const legacy_url = row.url && row.url.length > 0 ? JSON.stringify([row.url]) : '[]';
+                    const has_user = row.userid !== null && row.userid.length > 0;
+                    const legacy_img = row.img ?? '';
+                    const attachments = has_user && legacy_img.length > 0
+                        ? JSON.stringify([{ type: 'image/*', url: legacy_img }])
+                        : '[]';
+
+                    await c.execute(
+                        'UPDATE messages SET url = :url, attachment = :attachment, reply = :reply, reacts = :reacts, img = :img WHERE roomid = :roomid AND idx = :idx',
+                        {
+                            roomid: row.roomid,
+                            idx: row.idx,
+                            url: legacy_url,
+                            attachment: attachments,
+                            reply: '[]',
+                            reacts: '{}',
+                            img: has_user ? '' : legacy_img,
+                        },
+                    );
+                }
+            },
+        },
     ];
     async function run_mysql_migrations() {
         if (wipe) {
@@ -211,31 +281,6 @@ export async function mysqlstorage(user: string, password: string, database: str
         }
     }
     await run_mysql_migrations();
-
-    async function create_tables() {
-        /* Create tables */
-        if (wipe) {
-            await conn.execute("DROP DATABASE " + database);
-        }
-
-        console.log("Creating Database : " + database);
-        const stmts = [
-            "CREATE DATABASE IF NOT EXISTS  " + database,
-            "USE " + database,
-            "CREATE TABLE IF NOT EXISTS user (id UUID NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, passwordHash TEXT NOT NULL,avatar TEXT,groupid TEXT NOT NULL,hidden BOOL NOT NULL)",
-            'CREATE TABLE IF NOT EXISTS messages (idx INTEGER NOT NULL , roomid UUID NOT NULL, text TEXT, url TEXT, userid UUID, username TEXT, type TEXT, tags TEXT, img TEXT)',
-            'CREATE TABLE IF NOT EXISTS room (id UUID NOT NULL UNIQUE, name TEXT NOT NULL, type TEXT NOT NULL, position INT NOT NULL)',
-            'CREATE TABLE IF NOT EXISTS permission (perm TEXT NOT NULL, groupid TEXT NOT NULL)',
-            'CREATE TABLE IF NOT EXISTS signup (groupid TEXT NOT NULL, id TEXT NOT NULL UNIQUE)',
-            'CREATE TABLE IF NOT EXISTS plugin (plugin_name VARCHAR(255) NOT NULL, keyName VARCHAR(255) NOT NULL, value MEDIUMTEXT NOT NULL, PRIMARY KEY (plugin_name, keyName))'
-
-        ];
-        for (const stmt of stmts) {
-            await conn.execute(stmt);
-        }
-    }
-    await create_tables();
-    /* TODO Later Migration steps */
 
     const storage: StorageInterface = {
         getRoomByID: async function (id: string) {
@@ -282,24 +327,23 @@ export async function mysqlstorage(user: string, password: string, database: str
 
         createAccount: async function (details: AccountStorage, _password: string) {
             await conn.execute('INSERT INTO user' +
-                '( id,  name,  email,  passwordHash,  avatar,  groupid,  hidden,  two_factor_secret) VALUES' +
-                '(:id, :name ,:email, :passwordHash, :avatar, :groupid, :hidden, :two_factor_secret)',
+                '( id,  name,  email,  passwordhash,  avatar,  groupid,  hidden,  two_factor_secret,  public_seen) VALUES' +
+                '(:id, :name ,:email, :passwordhash, :avatar, :groupid, :hidden, :two_factor_secret, :public_seen)',
                 user_to_sqluser(details)
             );
         },
 
         createRoom: async function (details: RoomStorage) {
-            await conn.execute('INSERT INTO room (id,name,type,position) VALUES (:id, :name, :type, :position)', room_to_sqlroom(details));
+            await conn.execute('INSERT INTO room (id, name, type, position, owner, members) VALUES (:id, :name, :type, :position, :owner, :members)', room_to_sqlroom(details));
         },
 
         updateAccount: async function (details: AccountStorage) {
-            await conn.execute('UPDATE user SET name = :name, avatar = :avatar, groupid = :groupid, passwordHash = :passwordHash, hidden = :hidden, two_factor_secret = :two_factor_secret WHERE id = :id ', user_to_sqluser(details));
+            await conn.execute('UPDATE user SET name = :name, avatar = :avatar, groupid = :groupid, passwordhash = :passwordhash, hidden = :hidden, two_factor_secret = :two_factor_secret, public_seen = :public_seen WHERE id = :id ', user_to_sqluser(details));
         },
 
         updateRoom: async function (details: RoomStorage) {
-            await conn.execute('UPDATE room SET name = :name, type = :type, position = :position WHERE id = :id', room_to_sqlroom(details));
+            await conn.execute('UPDATE room SET name = :name, type = :type, position = :position, owner = :owner, members = :members WHERE id = :id', room_to_sqlroom(details));
         },
-
         removeAccount: async function (id: string) {
             await conn.execute('DELETE FROM user WHERE id = :id', { id });
             await conn.execute('DELETE FROM device_trust WHERE user_id = :id', { id });
@@ -332,13 +376,51 @@ export async function mysqlstorage(user: string, password: string, database: str
             await conn.execute('DELETE FROM device_trust WHERE conn_uuid = :conn_uuid', { conn_uuid });
         },
 
+        getSeenMarkersForUser: async function (user_id: string) {
+            const [rows] = await conn.execute<RowDataPacket[]>(
+                'SELECT user_id, room_id, idx FROM seen_markers WHERE user_id = :user_id',
+                { user_id },
+            );
+            return rows.map((row) => ({
+                user_id: row.user_id as string,
+                room_id: row.room_id as string,
+                idx: Number(row.idx),
+            }));
+        },
+
+        getAllSeenMarkers: async function () {
+            const [rows] = await conn.execute<RowDataPacket[]>(
+                'SELECT user_id, room_id, idx FROM seen_markers',
+            );
+            return rows.map((row) => ({
+                user_id: row.user_id as string,
+                room_id: row.room_id as string,
+                idx: Number(row.idx),
+            }));
+        },
+
+        setSeenMarker: async function (user_id: string, room_id: string, idx: number) {
+            await conn.execute(
+                'INSERT INTO seen_markers (user_id, room_id, idx) VALUES (:user_id, :room_id, :idx) ON DUPLICATE KEY UPDATE idx = :idx',
+                { user_id, room_id, idx },
+            );
+        },
+
+        removeSeenMarkersForUser: async function (user_id: string) {
+            await conn.execute('DELETE FROM seen_markers WHERE user_id = :user_id', { user_id });
+        },
+
+        removeSeenMarkersForRoom: async function (room_id: string) {
+            await conn.execute('DELETE FROM seen_markers WHERE room_id = :room_id', { room_id });
+        },
+
         removeRoom: async function (id: string) {
             await conn.execute('DELETE FROM room where id = :id', { id });
         },
 
         getTextForRoom: async function (id: string, segment: number) {
             const start = segment * 5;
-            const end = (segment + 1) * 5;
+            const end = (segment + 1) * 5 - 1;
             const [rows] = await conn.execute<RowDataPacket[]>('SELECT * FROM messages WHERE roomid = :id AND idx BETWEEN :start AND :end ORDER BY idx ASC LIMIT 5', { id, start, end })
             return rows.map((message) => {
                 return sqlmessage_to_message(message as sql_message);
@@ -350,7 +432,10 @@ export async function mysqlstorage(user: string, password: string, database: str
         },
 
         addNewMessage: async function (message: v1_shared_message_real) {
-            await conn.execute('INSERT INTO messages (idx, roomid, text, url, userid, username, type, tags, img) VALUES (:idx, :roomid, :text, :url, :userid, :username, :type, :tags, :img)', message_to_sqlmessage(message));
+            await conn.execute(
+                'INSERT INTO messages (idx, roomid, text, url, userid, username, type, tags, img, attachment, reply, reacts, created_at, edited_at) VALUES (:idx, :roomid, :text, :url, :userid, :username, :type, :tags, :img, :attachment, :reply, :reacts, :created_at, :edited_at)',
+                message_to_sqlmessage(message),
+            );
         },
 
         getLastMessageIdx: async function (id) {
@@ -362,7 +447,10 @@ export async function mysqlstorage(user: string, password: string, database: str
         },
 
         updateMessage: async function (contents: v1_shared_message_real) {
-            await conn.execute('UPDATE messages SET text=:text, url=:url, type=:type, img=:img, userid=:userid, tags=:tags WHERE roomid = :roomid and idx = :idx', message_to_sqlmessage(contents));
+            await conn.execute(
+                'UPDATE messages SET text=:text, url=:url, type=:type, img=:img, userid=:userid, username=:username, tags=:tags, attachment=:attachment, reply=:reply, reacts=:reacts, created_at=:created_at, edited_at=:edited_at WHERE roomid = :roomid and idx = :idx',
+                message_to_sqlmessage(contents),
+            );
         },
 
         removeMessage: async function (_roomid: string, _messageid: number) {

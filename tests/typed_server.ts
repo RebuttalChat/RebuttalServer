@@ -91,17 +91,22 @@ export async function create_test_fixture(opts?: {
     if (opts?.seed_messages) {
         for (let i = 0; i < 100; i++) {
             const message: v1_shared_message_real = {
-                room_id: rooms.prefilled.id,
+                ref: {
+                    room_id: rooms.prefilled.id,
+                    idx: 0,
+                },
                 user_id: admin_user.id,
                 text: 'Message ' + i,
                 user_name: admin_user.name,
                 tags: [],
-                url: null,
+                url: [],
+                attachment: [],
+                reply: [],
+                reacts: {},
                 type: null,
-                img: null,
-                idx: null,
-                width: null,
-                height: null,
+                img: '',
+                created_at: 0,
+                edited_at: null,
             };
             await instance.storage.addNewMessage(message);
         }

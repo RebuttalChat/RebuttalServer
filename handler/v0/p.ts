@@ -92,7 +92,6 @@ export const protocolv0 = {
                         });
                         return;
                     }
-                    console.log('Checking invite');
                     let group: string | null = null;
                     if (packet.sign_up === 'sign_up') {
                         if (server.config.infinitesignup) {
@@ -104,7 +103,6 @@ export const protocolv0 = {
                         );
                     }
                     if (!group) {
-                        console.log('Invite invalid');
                         socket.close(3002, 'Signup code expired or invalid');
                         return;
                     }
@@ -120,7 +118,6 @@ export const protocolv0 = {
                         socket.close(3002, 'Rejected by plugin');
                         return;
                     }
-                    console.log('Created user');
                     const user_uuid = uuidv4();
                     await server.storage.createAccount({
                         id: user_uuid,

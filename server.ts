@@ -185,9 +185,10 @@ export async function create_rebuttal(config: config, config_path: string) {
         port,
         contextmenu: {
             user: new Array<contextMenu>(),
-            room: new Array<contextMenu>(),
             text_room: new Array<contextMenu>(),
             voice_room: new Array<contextMenu>(),
+            private_text_room: new Array<contextMenu>(),
+            private_voice_room: new Array<contextMenu>(),
             message: new Array<contextMenu>(),
         },
         connections: new Array<rebuttalSocket>(),
@@ -209,10 +210,10 @@ export async function create_rebuttal(config: config, config_path: string) {
                 // Should be run when no users are in config
                 const user_uuid = uuidv4();
                 let password: string = uuidv4();
-                console.log('Created Root account : root@localhost');
                 if (env.REBUTTAL_ADMIN_PASSWORD && env.REBUTTAL_ADMIN_PASSWORD.length > 6) {
                     password = env.REBUTTAL_ADMIN_PASSWORD;
                 } else {
+                    console.log('Created Root account : root@localhost');
                     console.log("Fallback randomly assigned password : " + password);
                     console.log("Make sure you reset this as soon as possible");
                 }
@@ -226,6 +227,8 @@ export async function create_rebuttal(config: config, config_path: string) {
                 }, password);
                 for (const perm of [
                     'createRoom',
+                    'createPrivateRoom',
+                    'adminPrivateRoom',
                     'createUser',
                     'renameRoom',
                     'renameUser',
@@ -244,7 +247,7 @@ export async function create_rebuttal(config: config, config_path: string) {
                     await this.storage.addGroupPermission('admin', perm);
                 }
 
-                for (const perm of ['joinVoiceRoom', 'sendMessage']) {
+                for (const perm of ['joinVoiceRoom', 'sendMessage', 'createPrivateRoom']) {
                     await this.storage.addGroupPermission('user', perm);
                 }
 
@@ -431,12 +434,37 @@ export async function create_rebuttal(config: config, config_path: string) {
             });
         },
 
+        sendToRoomMembers: async function (
+            roomid: RoomUUID,
+            message: any_stc_packet,
+            ownsocket?: rebuttalSocket | null,
+        ) {
+            const room = await this.storage.getRoomByID(roomid);
+            if (!room) {
+                return;
+            }
+            const is_private = room.owner !== undefined;
+            const members = new Set(room.members ?? []);
+            for (const client of this.connections) {
+                if (client.protocol_version !== 'v1' || client.id === null) {
+                    continue;
+                }
+                if (ownsocket && client === ownsocket) {
+                    continue;
+                }
+                if (is_private && !members.has(client.id)) {
+                    continue;
+                }
+                this.sendTo(client, message);
+            }
+        },
+
         sendUpdatesMessages: async function (roomid: RoomUUID) {
             let segnum = await this.storage.getTextRoomNewestSegment(roomid);
             if (!segnum) {
                 segnum = 0;
             }
-            this.sendToAllV1({
+            await this.sendToRoomMembers(roomid, {
                 type: 'update_text',
                 room_id: roomid,
                 segment: segnum,
@@ -444,11 +472,43 @@ export async function create_rebuttal(config: config, config_path: string) {
             });
         },
 
-        sendUpdateRooms: async function () {
-            this.sendToAllV1({
-                type: 'update_rooms',
-                room_list: await this.updateRooms(),
-            });
+        sendUpdateRooms: async function (target?: rebuttalSocket) {
+            const all_rooms = await this.updateRooms();
+            const recipients = target ? [target] : this.connections;
+            for (const client of recipients) {
+                if (client.protocol_version !== 'v1' || client.id === null) {
+                    continue;
+                }
+                const user_id = client.id;
+                const visible_rooms = all_rooms.filter(
+                    (r) => r.owner === undefined || r.members.includes(user_id),
+                );
+                this.sendTo(client, {
+                    type: 'update_rooms',
+                    room_list: visible_rooms,
+                });
+            }
+        },
+
+        sendPrivateRoomOverview: async function (target?: rebuttalSocket) {
+            const all_rooms = await this.updateRooms();
+            const private_rooms = all_rooms.filter((r) => r.owner !== undefined);
+            const recipients = target ? [target] : this.connections;
+            for (const client of recipients) {
+                if (client.protocol_version !== 'v1' || client.id === null) {
+                    continue;
+                }
+                const is_admin = await this.storage.getAccountPermission(
+                    client.id,
+                    'adminPrivateRoom',
+                );
+                if (is_admin) {
+                    this.sendTo(client, {
+                        type: 'private_room_overview',
+                        rooms: private_rooms,
+                    });
+                }
+            }
         },
 
         sendUpdateDevices: async function (id: UserUUID) {
@@ -526,6 +586,7 @@ export async function create_rebuttal(config: config, config_path: string) {
                 hidden: account.hidden ? account.hidden : false,
                 suppress: suppressed,
                 peers,
+                public_seen: account.public_seen ?? true,
             };
         },
 
@@ -543,14 +604,20 @@ export async function create_rebuttal(config: config, config_path: string) {
 
         setRoom: async function (socket: rebuttalSocket, roomid: RoomUUID | null) {
             const room = roomid ? await this.storage.getRoomByID(roomid) : null;
-            if (room && room.type !== 'voice') {
+            if (roomid && !room) {
                 return;
             }
-            if (roomid === socket.current_room) {
+            if (room && room.type !== 'voice') {
                 return;
             }
             if (socket.id == null || socket.peer_id == null) {
                 console.log('User or Peer UUID invalid in setRoom');
+                return;
+            }
+            if (room && room.owner !== undefined && !(room.members ?? []).includes(socket.id)) {
+                return;
+            }
+            if (roomid === socket.current_room) {
                 return;
             }
 
@@ -562,8 +629,8 @@ export async function create_rebuttal(config: config, config_path: string) {
                     webcam: false,
                     talking: false,
                     livestream: null,
-                }
-                this.sendToAllV1({
+                };
+                await this.sendToRoomMembers(prev_room, {
                     type: 'leave_room',
                     peer_id: socket.peer_id,
                     room_id: prev_room,
@@ -578,7 +645,7 @@ export async function create_rebuttal(config: config, config_path: string) {
 
             socket.current_room = roomid;
             if (roomid) {
-                this.sendToAllV1({
+                await this.sendToRoomMembers(roomid, {
                     type: 'join_room',
                     peer_id: socket.peer_id,
                     room_id: roomid,
@@ -617,6 +684,8 @@ export async function create_rebuttal(config: config, config_path: string) {
                     type: room.type as v1_shared_room_type,
                     peers: this.getPeersInRoom(room.id),
                     position: room.position,
+                    owner: room.owner,
+                    members: room.members ?? [],
                 });
             }
             return array;
@@ -663,10 +732,12 @@ export async function create_rebuttal(config: config, config_path: string) {
                     }
 
                     if (prev_room && peer_id) {
-                        this.sendToAllV1({
+                        this.sendToRoomMembers(prev_room, {
                             type: 'leave_room',
                             peer_id,
                             room_id: prev_room,
+                        }).catch((e) => {
+                            console.log(e);
                         });
                     }
 
