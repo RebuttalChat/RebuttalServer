@@ -7,6 +7,7 @@ import {
     type idx,
     type str,
     type DeviceTrustStorage,
+    type SeenMarkerStorage,
 } from './types.ts';
 import { type StorageInterface } from './interface.ts';
 import { createCheckers } from 'ts-interface-checker';
@@ -18,6 +19,13 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { type config } from '../types.ts';
 const checker = createCheckers(types_iface, types_v0_shared, types_v1_shared);
+
+function is_seen_marker_list(input: unknown[]): input is SeenMarkerStorage[] {
+    for (const val of input) {
+        checker.SeenMarkerStorage.check(val);
+    }
+    return true;
+}
 
 function is_message(input: unknown): input is v1_shared_message_real {
     checker.v1_shared_message_real.check(input);
@@ -197,14 +205,16 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
             await inner.updateRoom(details);
         },
 
-        removeAccount: async function (userid) {
-            is_string(userid);
-            await inner.removeAccount(userid);
+        removeAccount: async function (id) {
+            is_string(id);
+            await inner.removeSeenMarkersForUser(id);
+            await inner.removeAccount(id);
         },
 
-        removeRoom: async function (roomid) {
-            is_string(roomid);
-            await inner.removeRoom(roomid);
+        removeRoom: async function (id) {
+            is_string(id);
+            await inner.removeSeenMarkersForRoom(id);
+            await inner.removeRoom(id);
         },
 
         getTextForRoom: async function (uuid, segment) {
@@ -218,25 +228,24 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
         getTextRoomNewestSegment: async function (uuid) {
             is_string(uuid);
             const value = await this.getLastMessageIdx(uuid);
-            if (value === null || value <= 0) {
+            if (value === null || value < 0) {
                 return 0;
             }
-            return Math.floor((value - 1) / 5);
+            return Math.floor(value / 5);
         },
 
+
         addNewMessage: async function (message) {
-            is_message(message);
-            if (!message.room_id) {
-                throw new Error("Invalid new message without roomid");
+            if (!message.ref || !message.ref.room_id) {
+                throw new Error("Invalid new message without ref.room_id");
             }
 
-            const roomid = message.room_id;
+            const roomid = message.ref.room_id;
             const idx: number | null = await inner.getLastMessageIdx(roomid);
-            if (idx == null) {
-                message.idx = 0;
-            } else {
-                message.idx = idx + 1;
-            }
+            message.ref.idx = idx == null ? 0 : idx + 1;
+
+            // Validate after ref.idx is populated as a number
+            is_message(message);
             await inner.addNewMessage(message);
         },
 
@@ -254,20 +263,58 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
         },
 
         removeMessage: async function (roomid, messageid) {
+            is_string(roomid);
+            is_idx(messageid);
             const prev = await this.getMessage(roomid, messageid);
             await this.updateMessage({
+                ref: { room_id: roomid, idx: messageid },
                 text: '*Message Removed*',
+                url: [],
                 user_id: prev ? prev.user_id : null,
-                room_id: roomid,
-                idx: messageid,
-                img: null,
-                url: null,
-                height: null,
-                width: null,
                 tags: [],
+                attachment: [],
+                reply: [],
+                reacts: {},
                 type: prev ? prev.type : null,
                 user_name: prev ? prev.user_name : '',
+                img: '',
+                created_at: prev ? prev.created_at : 0,
+                edited_at: Date.now(),
             });
+        },
+        getSeenMarkersForUser: async function (user_id) {
+            is_string(user_id);
+            const ret = await inner.getSeenMarkersForUser(user_id);
+            is_seen_marker_list(ret);
+            return ret;
+        },
+
+        getAllSeenMarkers: async function () {
+            const ret = await inner.getAllSeenMarkers();
+            is_seen_marker_list(ret);
+            return ret;
+        },
+
+        setSeenMarker: async function (user_id, room_id, idx) {
+            is_string(user_id);
+            is_string(room_id);
+            is_idx(idx);
+            const existing = await inner.getSeenMarkersForUser(user_id);
+            const current = existing.find((m) => m.room_id === room_id);
+            if (current && current.idx >= idx) {
+                return;
+            }
+            await inner.setSeenMarker(user_id, room_id, idx);
+        },
+
+        removeSeenMarkersForUser: async function (user_id) {
+            is_string(user_id);
+            await inner.removeSeenMarkersForUser(user_id);
+        },
+
+        removeSeenMarkersForRoom: async function (room_id) {
+            is_string(room_id);
+            await inner.removeSeenMarkersForRoom(room_id);
         },
 
 
@@ -342,7 +389,6 @@ export function create_storage_guard(inner: StorageInterface, server_config: con
 
         getGroups: async function () {
             const ret = await inner.getGroups();
-            console.log(ret);
             is_string_list(ret);
             return ret;
         },

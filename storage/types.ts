@@ -11,6 +11,7 @@ export interface AccountStorage {
     hidden?: boolean;
     /* 2FA secret, undefined means not enabled yet */
     two_factor_secret?: string;
+    public_seen?: boolean;
 }
 
 export interface DeviceTrustStorage {
@@ -29,6 +30,10 @@ export interface RoomStorage {
     name: string;
     type: string;
     position: number;
+    /* Undefined means public room */
+    owner?: UserUUID;
+    /* Users allowed in this private room */
+    members?: UserUUID[];
 }
 
 export interface PermissionsStorage {
@@ -47,3 +52,9 @@ export type bool = boolean;
 export type idx = number;
 
 export type str = string;
+
+export interface SeenMarkerStorage {
+    user_id: UserUUID;
+    room_id: RoomUUID;
+    idx: number;
+}

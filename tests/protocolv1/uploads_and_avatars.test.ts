@@ -42,9 +42,24 @@ describe('protocol v1 uploads', () => {
             .connect_v1()
             .sendJson({
                 type: 'upload',
+                req_id: 'upload-1',
                 file_name: '../evil/avatar.png',
                 raw_file: white_png_b64,
             })
+            .waitForJson(
+                (r) => {
+                    if (r.type !== 'upload_receipt') {
+                        return false;
+                    }
+                    expect(r.req_id).toBe('upload-1');
+                    expect(r.upload).toBeDefined();
+                    expect(r.upload?.file_name).toMatch(/_avatar\.png$/);
+                    expect(r.upload?.size).toBeGreaterThan(0);
+                    uploaded_path = r.upload?.path ?? '';
+                    return true;
+                },
+                { timeout: 1000 },
+            )
             .waitForJson(
                 (r) => {
                     if (r.type !== 'update_uploads') {
@@ -52,9 +67,7 @@ describe('protocol v1 uploads', () => {
                     }
                     expect(r.user_id).toBe(fx.admin_user.id);
                     expect(r.uploads).toHaveLength(1);
-                    expect(r.uploads[0].file_name).toMatch(/_avatar\.png$/);
-                    expect(r.uploads[0].size).toBeGreaterThan(0);
-                    uploaded_path = r.uploads[0].path;
+                    expect(r.uploads[0].path).toBe(uploaded_path);
                     return true;
                 },
                 { timeout: 1000 },
@@ -79,11 +92,16 @@ describe('protocol v1 uploads', () => {
             .connect_v1()
             .sendJson({
                 type: 'upload',
+                req_id: 'bad-b64',
                 file_name: 'broken.png',
                 raw_file: '%%%not-valid-base64%%%',
             })
             .waitForJson(
-                (r) => r.type === 'warning',
+                (r) => r.type === 'warning' && r.req_id === 'bad-b64',
+                { timeout: 1000 },
+            )
+            .waitForJson(
+                (r) => r.type === 'upload_receipt' && r.req_id === 'bad-b64' && r.upload === undefined,
                 { timeout: 1000 },
             )
             .close()
@@ -93,11 +111,16 @@ describe('protocol v1 uploads', () => {
             .connect_v1()
             .sendJson({
                 type: 'upload',
+                req_id: 'bad-img',
                 file_name: 'notes.txt',
                 raw_file: Buffer.from('plain text payload, not an image').toString('base64'),
             })
             .waitForJson(
-                (r) => r.type === 'warning',
+                (r) => r.type === 'warning' && r.req_id === 'bad-img',
+                { timeout: 1000 },
+            )
+            .waitForJson(
+                (r) => r.type === 'upload_receipt' && r.req_id === 'bad-img' && r.upload === undefined,
                 { timeout: 1000 },
             )
             .close()
@@ -112,13 +135,14 @@ describe('protocol v1 uploads', () => {
             .connect_v1()
             .sendJson({
                 type: 'upload',
+                req_id: 'avatar-upload',
                 file_name: 'my_avatar.png',
                 raw_file: white_png_b64,
             })
             .waitForJson(
                 (r) => {
-                    if (r.type === 'update_uploads' && r.uploads.length > 0) {
-                        uploaded_path = r.uploads[0].path;
+                    if (r.type === 'upload_receipt' && r.req_id === 'avatar-upload' && r.upload) {
+                        uploaded_path = r.upload.path;
                         return true;
                     }
                     return false;
@@ -193,15 +217,16 @@ describe('protocol v1 uploads', () => {
             .connect_v1()
             .sendJson({
                 type: 'upload',
+                req_id: 'server-icon-upload',
                 file_name: 'server_icon.png',
                 raw_file: white_png_b64,
             })
             .waitForJson(
                 (r) => {
-                    if (r.type !== 'update_uploads' || r.uploads.length === 0) {
+                    if (r.type !== 'upload_receipt' || r.req_id !== 'server-icon-upload' || !r.upload) {
                         return false;
                     }
-                    uploaded_path = r.uploads[0].path;
+                    uploaded_path = r.upload.path;
                     return true;
                 },
                 { timeout: 1000 },
@@ -274,34 +299,32 @@ describe('protocol v1 uploads', () => {
             .connect_v1({ email: owner_user.email, password: user_pass })
             .sendJson({
                 type: 'upload',
+                req_id: 'owner-upload-1',
                 file_name: 'one.png',
                 raw_file: white_png_b64,
             })
             .waitForJson(
                 (r) => {
-                    if (r.type !== 'update_uploads' || r.uploads.length !== 1) {
+                    if (r.type !== 'upload_receipt' || r.req_id !== 'owner-upload-1' || !r.upload) {
                         return false;
                     }
-                    first_path = r.uploads[0].path;
+                    first_path = r.upload.path;
                     return true;
                 },
                 { timeout: 1000 },
             )
             .sendJson({
                 type: 'upload',
+                req_id: 'owner-upload-2',
                 file_name: 'two.png',
                 raw_file: white_png_b64,
             })
             .waitForJson(
                 (r) => {
-                    if (r.type !== 'update_uploads' || r.uploads.length !== 2) {
+                    if (r.type !== 'upload_receipt' || r.req_id !== 'owner-upload-2' || !r.upload) {
                         return false;
                     }
-                    const second = r.uploads.find((u) => u.path !== first_path);
-                    if (!second) {
-                        return false;
-                    }
-                    second_path = second.path;
+                    second_path = r.upload.path;
                     return true;
                 },
                 { timeout: 1000 },
@@ -377,15 +400,16 @@ describe('protocol v1 uploads', () => {
             .connect_v1({ email: target_user.email, password: target_pass })
             .sendJson({
                 type: 'upload',
+                req_id: 'target-upload-list',
                 file_name: 'user_pic.png',
                 raw_file: white_png_b64,
             })
             .waitForJson(
                 (r) => {
-                    if (r.type !== 'update_uploads' || r.uploads.length === 0) {
+                    if (r.type !== 'upload_receipt' || r.req_id !== 'target-upload-list' || !r.upload) {
                         return false;
                     }
-                    target_upload_path = r.uploads[0].path;
+                    target_upload_path = r.upload.path;
                     return true;
                 },
                 { timeout: 1000 },
@@ -436,15 +460,16 @@ describe('protocol v1 uploads', () => {
             .connect_v1({ email: target_user.email, password: target_pass })
             .sendJson({
                 type: 'upload',
+                req_id: 'target-upload-del',
                 file_name: 'to_delete.png',
                 raw_file: white_png_b64,
             })
             .waitForJson(
                 (r) => {
-                    if (r.type !== 'update_uploads' || r.uploads.length === 0) {
+                    if (r.type !== 'upload_receipt' || r.req_id !== 'target-upload-del' || !r.upload) {
                         return false;
                     }
-                    target_upload_path = r.uploads[0].path;
+                    target_upload_path = r.upload.path;
                     return true;
                 },
                 { timeout: 1000 },
@@ -495,15 +520,16 @@ describe('protocol v1 uploads', () => {
             .connect_v1({ email: contributor_user.email, password: contributor_pass })
             .sendJson({
                 type: 'upload',
+                req_id: 'contributor-upload',
                 file_name: 'community_logo.png',
                 raw_file: white_png_b64,
             })
             .waitForJson(
                 (r) => {
-                    if (r.type !== 'update_uploads' || r.uploads.length === 0) {
+                    if (r.type !== 'upload_receipt' || r.req_id !== 'contributor-upload' || !r.upload) {
                         return false;
                     }
-                    other_user_upload_path = r.uploads[0].path;
+                    other_user_upload_path = r.upload.path;
                     return true;
                 },
                 { timeout: 1000 },

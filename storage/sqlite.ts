@@ -2,26 +2,38 @@
 // Async is a requirement for Storage Interface. maybe later we'll get async/await sorted here, but for now ignore it
 
 import {
+    type RoomStorage,
     type AccountStorage,
     type DeviceTrustStorage,
+    type SeenMarkerStorage,
     type pluginData,
 } from './types.ts';
 import Sqlite, { type Database } from 'better-sqlite3';
 import { type v0_shared_device_type } from '../protocol/iface/v0/shared.iface.ts';
 import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { type StorageInterface } from './interface.ts';
+import {
+    parse_string_list,
+    parse_attachments,
+    parse_replies,
+    parse_reacts,
+} from './parse.ts';
 
-/* Minor differences exist */
 interface sqlite_message {
     idx: number,
     roomid: string,
-    text: string | null,
-    url: string | null,
+    text: string,
+    url: string,
     userid: string | null,
-    username: string | null,
+    username: string,
     type: string | null,
-    tags: string | null,
-    img: string | null,
+    tags: string,
+    img: string,
+    attachment: string | null,
+    reply: string | null,
+    reacts: string | null,
+    created_at: number | null,
+    edited_at: number | null,
 }
 
 interface sqlite_room {
@@ -29,6 +41,8 @@ interface sqlite_room {
     type: string,
     id: string,
     position: number,
+    owner: string | null,
+    members: string | null,
 }
 
 interface sqlite_user {
@@ -40,6 +54,7 @@ interface sqlite_user {
     groupid: string,
     hidden: number,
     two_factor_secret: string | null,
+    public_seen: number | null,
 }
 
 interface sqlite_device_trust {
@@ -92,6 +107,7 @@ function sqluser_to_user(in_user: sqlite_user) {
         avatar: (in_user.avatar && in_user.avatar.length > 0) ? in_user.avatar : undefined,
         hidden: in_user.hidden == 1 ? true : false,
         two_factor_secret: (in_user.two_factor_secret && in_user.two_factor_secret.length > 0) ? in_user.two_factor_secret : undefined,
+        public_seen: in_user.public_seen === null ? true : in_user.public_seen === 1,
     };
     return account;
 }
@@ -106,47 +122,71 @@ function user_to_sqluser(in_user: AccountStorage) {
         avatar: (in_user.avatar && in_user.avatar.length > 0) ? in_user.avatar : null,
         hidden: in_user.hidden ? 1 : 0,
         two_factor_secret: (in_user.two_factor_secret && in_user.two_factor_secret.length > 0) ? in_user.two_factor_secret : null,
-    }
+        public_seen: in_user.public_seen === false ? 0 : 1,
+    };
     return account;
 }
 
-function sqlmessage_to_message(in_msg: sqlite_message) {
-
-    const tags: unknown = JSON.parse(in_msg.tags ? in_msg.tags : "[]");
-    const message: v1_shared_message_real = {
-        room_id: in_msg.roomid,
-        idx: in_msg.idx,
-        text: in_msg.text ? in_msg.text : "",
-        img: in_msg.img,
-        url: in_msg.url,
-        height: null,
-        width: null,
-        user_id: in_msg.userid,
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        tags: tags as string[],
-        type: in_msg.type,
-        user_name: in_msg.username ? in_msg.username : ""
-    }
-    return message;
+function sqlroom_to_room(in_room: sqlite_room): RoomStorage {
+    return {
+        id: in_room.id,
+        name: in_room.name,
+        type: in_room.type,
+        position: in_room.position,
+        owner: in_room.owner && in_room.owner.length > 0 ? in_room.owner : undefined,
+        members: in_room.members ? parse_string_list(in_room.members) : [],
+    };
 }
 
-function message_to_sqlmessage(in_msg: v1_shared_message_real) {
-    const tags = JSON.stringify(in_msg.tags);
-    if (in_msg.idx == null) {
-        throw new Error("SQL Messages may not have a null index");
-    }
-    const message: sqlite_message = {
-        idx: in_msg.idx,
-        roomid: in_msg.room_id,
-        text: in_msg.text,
-        url: in_msg.url,
-        userid: in_msg.user_id,
-        username: in_msg.user_name,
-        type: in_msg.type,
-        tags,
-        img: in_msg.img,
+function room_to_sqlroom(in_room: RoomStorage): sqlite_room {
+    return {
+        id: in_room.id,
+        name: in_room.name,
+        type: in_room.type,
+        position: in_room.position,
+        owner: in_room.owner ?? null,
+        members: JSON.stringify(in_room.members ?? []),
     };
-    return message;
+}
+
+function sqlmessage_to_message(in_message: sqlite_message): v1_shared_message_real {
+    return {
+        ref: {
+            room_id: in_message.roomid,
+            idx: in_message.idx,
+        },
+        text: in_message.text,
+        url: parse_string_list(in_message.url),
+        user_id: in_message.userid,
+        user_name: in_message.username,
+        type: in_message.type,
+        tags: parse_string_list(in_message.tags),
+        img: in_message.img ?? '',
+        attachment: parse_attachments(in_message.attachment),
+        reply: parse_replies(in_message.reply),
+        reacts: parse_reacts(in_message.reacts),
+        created_at: in_message.created_at ?? 0,
+        edited_at: in_message.edited_at ?? null,
+    };
+}
+
+function message_to_sqlmessage(in_message: v1_shared_message_real): sqlite_message {
+    return {
+        idx: in_message.ref.idx,
+        roomid: in_message.ref.room_id,
+        text: in_message.text,
+        url: JSON.stringify(in_message.url),
+        userid: in_message.user_id,
+        username: in_message.user_name,
+        type: in_message.type,
+        tags: JSON.stringify(in_message.tags),
+        img: in_message.img,
+        attachment: JSON.stringify(in_message.attachment),
+        reply: JSON.stringify(in_message.reply),
+        reacts: JSON.stringify(in_message.reacts),
+        created_at: in_message.created_at,
+        edited_at: in_message.edited_at,
+    };
 }
 
 type SqliteStorageInterface = StorageInterface & {
@@ -173,7 +213,56 @@ const sqlite_migrations: Array<{ version: number; up: (db: Database) => void }> 
             db.exec('CREATE TABLE IF NOT EXISTS device_trust (conn_uuid TEXT PRIMARY KEY, user_id TEXT NOT NULL, device_os TEXT NOT NULL, device_client TEXT NOT NULL, device_type TEXT NOT NULL, trusted_at INTEGER NOT NULL, last_seen INTEGER NOT NULL, last_full_2fa_at INTEGER NOT NULL)');
         },
     },
+    {
+        version: 3,
+        up: (db) => {
+            db.exec('ALTER TABLE user ADD COLUMN public_seen INTEGER DEFAULT 1');
+            db.exec('ALTER TABLE room ADD COLUMN owner TEXT');
+            db.exec('ALTER TABLE room ADD COLUMN members TEXT');
+            db.exec('ALTER TABLE messages ADD COLUMN attachment TEXT');
+            db.exec('ALTER TABLE messages ADD COLUMN reply TEXT');
+            db.exec('ALTER TABLE messages ADD COLUMN reacts TEXT');
+            db.exec('ALTER TABLE messages ADD COLUMN created_at INTEGER DEFAULT 0');
+            db.exec('ALTER TABLE messages ADD COLUMN edited_at INTEGER');
+            db.exec('CREATE TABLE IF NOT EXISTS seen_markers (user_id TEXT NOT NULL, room_id TEXT NOT NULL, idx INTEGER NOT NULL, PRIMARY KEY (user_id, room_id))');
+
+            const rows = db.prepare<object, sqlite_message>(
+                'SELECT idx, roomid, text, url, userid, username, type, tags, img, attachment, reply, reacts FROM messages',
+            ).all({});
+            const update_stmt = db.prepare<{
+                roomid: string;
+                idx: number;
+                url: string;
+                attachment: string;
+                reply: string;
+                reacts: string;
+                img: string;
+            }, void>(
+                'UPDATE messages SET url = @url, attachment = @attachment, reply = @reply, reacts = @reacts, img = @img WHERE roomid = @roomid AND idx = @idx',
+            );
+
+            for (const row of rows) {
+                const legacy_url = row.url && row.url.length > 0 ? JSON.stringify([row.url]) : '[]';
+                const has_user = row.userid !== null && row.userid.length > 0;
+                const legacy_img = row.img ?? '';
+                const attachments = has_user && legacy_img.length > 0
+                    ? JSON.stringify([{ type: 'image/*', url: legacy_img }])
+                    : '[]';
+
+                update_stmt.run({
+                    roomid: row.roomid,
+                    idx: row.idx,
+                    url: legacy_url,
+                    attachment: attachments,
+                    reply: '[]',
+                    reacts: '{}',
+                    img: has_user ? '' : legacy_img,
+                });
+            }
+        },
+    },
 ];
+
 
 function run_sqlite_migrations(db: Database) {
     db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)');
@@ -195,47 +284,20 @@ function run_sqlite_migrations(db: Database) {
 export async function sqlitestorage(file_name: string) {
     const db = Sqlite(file_name);
     run_sqlite_migrations(db);
-
-    db.exec(
-        'CREATE TABLE IF NOT EXISTS user (id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, passwordhash TEXT NOT NULL,avatar TEXT,groupid TEXT NOT NULL,hidden INTEGER NOT NULL)',
-    );
-    db.exec(
-        'CREATE TABLE IF NOT EXISTS room (id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL)',
-    );
-    db.exec(
-        'CREATE TABLE IF NOT EXISTS messages (idx INTEGER NOT NULL , roomid TEXT NOT NULL, text TEXT, url TEXT, userid TEXT, username TEXT, type TEXT, tags TEXT, img TEXT)',
-    );
-    db.exec(
-        'CREATE TABLE IF NOT EXISTS permission (perm TEXT NOT NULL, groupid TEXT NOT NULL)',
-    );
-    db.exec(
-        'CREATE TABLE IF NOT EXISTS signup (groupid TEXT NOT NULL, id TEXT NOT NULL UNIQUE)',
-    );
-    db.exec(
-        'CREATE TABLE IF NOT EXISTS plugin (plugin_name TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (plugin_name, key))',
-    );
     const stmt_get_rooms_by_id: Sqlite.Statement<{ id: string }, sqlite_room> = db.prepare(
-        'SELECT name, type, id, position FROM room WHERE id = @id',
+        'SELECT name, type, id, position, owner, members FROM room WHERE id = @id',
     );
     const stmt_get_account_by_login: Sqlite.Statement<{ email: string }, sqlite_user> = db.prepare(
-        'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret FROM user WHERE email = @email',
+        'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret, public_seen FROM user WHERE email = @email',
     );
     const stmt_get_account_by_id: Sqlite.Statement<{ id: string }, sqlite_user> = db.prepare(
-        'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret FROM user WHERE id = @id',
+        'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret, public_seen FROM user WHERE id = @id',
     );
-    const stmt_get_all_rooms: Sqlite.Statement<object, sqlite_room> = db.prepare('SELECT id, name, type, position FROM room');
-    const stmt_get_all_accounts: Sqlite.Statement<object, sqlite_user> = db.prepare('SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret FROM user');
-    const stmt_create_account: Sqlite.Statement<sqlite_user, void> = db.prepare('INSERT INTO user' +
-        '( id,  name,  email,  passwordhash,  avatar,  groupid,  hidden,  two_factor_secret) VALUES ' +
-        '(@id, @name, @email, @passwordhash, @avatar, @groupid, @hidden, @two_factor_secret)',
+    const stmt_get_all_rooms: Sqlite.Statement<object, sqlite_room> = db.prepare(
+        'SELECT id, name, type, position, owner, members FROM room',
     );
-    const stmt_create_room: Sqlite.Statement<sqlite_room, void> = db.prepare(
-        'INSERT INTO room ' +
-        '( id,  name,  type,  position) VALUES ' +
-        '(@id, @name, @type, @position)',
-    );
-    const stmt_update_account: Sqlite.Statement<sqlite_user, void> = db.prepare(
-        'UPDATE user SET name = @name, avatar = @avatar, groupid = @groupid, hidden = @hidden, passwordhash = @passwordhash, two_factor_secret = @two_factor_secret WHERE id = @id ',
+    const stmt_get_all_accounts: Sqlite.Statement<object, sqlite_user> = db.prepare(
+        'SELECT id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret, public_seen FROM user',
     );
     const stmt_get_device_trust: Sqlite.Statement<{ conn_uuid: string }, sqlite_device_trust> = db.prepare(
         'SELECT conn_uuid, user_id, device_os, device_client, device_type, trusted_at, last_seen, last_full_2fa_at FROM device_trust WHERE conn_uuid = @conn_uuid',
@@ -252,24 +314,44 @@ export async function sqlitestorage(file_name: string) {
     const stmt_remove_devices_for_user: Sqlite.Statement<{ user_id: string }, void> = db.prepare(
         'DELETE FROM device_trust WHERE user_id = @user_id',
     );
-    const stmt_update_room: Sqlite.Statement<sqlite_room, void> = db.prepare(
-        'UPDATE room SET name = @name, type = @type WHERE id = @id',
+    const stmt_create_account: Sqlite.Statement<sqlite_user, void> = db.prepare(
+        'INSERT INTO user (id, name, email, passwordhash, avatar, groupid, hidden, two_factor_secret, public_seen) VALUES (@id, @name, @email, @passwordhash, @avatar, @groupid, @hidden, @two_factor_secret, @public_seen)',
+    );
+    const stmt_create_room: Sqlite.Statement<sqlite_room, void> = db.prepare(
+        'INSERT INTO room (id, name, type, position, owner, members) VALUES (@id, @name, @type, @position, @owner, @members)',
+    );
+    const stmt_update_account: Sqlite.Statement<sqlite_user, void> = db.prepare(
+        'UPDATE user SET name = @name, avatar = @avatar, groupid = @groupid, hidden = @hidden, passwordhash = @passwordhash, two_factor_secret = @two_factor_secret, public_seen = @public_seen WHERE id = @id',
     );
     const stmt_remove_account: Sqlite.Statement<{ id: string }, void> = db.prepare(
         'DELETE FROM user WHERE id = @id',
     );
+    const stmt_update_room: Sqlite.Statement<sqlite_room, void> = db.prepare(
+        'UPDATE room SET name = @name, type = @type, position = @position, owner = @owner, members = @members WHERE id = @id',
+    );
+
     const stmt_remove_room: Sqlite.Statement<{ id: string }, void> = db.prepare('DELETE FROM room where id = @id');
     const stmt_get_text_for_room: Sqlite.Statement<{ roomid: string, lower: number, upper: number }, sqlite_message> = db.prepare(
-        'SELECT idx, roomid, text, url, userid, username, type, tags, img FROM messages WHERE roomid = @roomid AND idx BETWEEN @lower AND @upper ORDER BY idx ASC LIMIT 5',
+        'SELECT idx, roomid, text, url, userid, username, type, tags, img, attachment, reply, reacts, created_at, edited_at FROM messages WHERE roomid = @roomid AND idx BETWEEN @lower AND @upper ORDER BY idx ASC LIMIT 5',
     );
     const stmt_get_text_room_next_segment: Sqlite.Statement<{ roomid: string }, { count: number }> = db.prepare(
         'SELECT MAX(idx) AS `count`  FROM messages WHERE roomid = @roomid',
     );
     const stmt_add_new_message: Sqlite.Statement<sqlite_message, void> = db.prepare(
-        'INSERT INTO messages (idx, roomid, text, url, userid, username, type, tags, img) VALUES (@idx, @roomid, @text, @url, @userid, @username, @type, @tags, @img)',
+        'INSERT INTO messages (idx, roomid, text, url, userid, username, type, tags, img, attachment, reply, reacts, created_at, edited_at) VALUES (@idx, @roomid, @text, @url, @userid, @username, @type, @tags, @img, @attachment, @reply, @reacts, @created_at, @edited_at)',
     );
     const stmt_update_message: Sqlite.Statement<sqlite_message, void> = db.prepare(
-        'UPDATE messages SET text = @text, url = @url, type = @type, img = @img, userid = @userid, username = @username, tags = @tags WHERE roomid = @roomid and idx = @idx',
+        'UPDATE messages SET text = @text, url = @url, type = @type, img = @img, userid = @userid, username = @username, tags = @tags, attachment = @attachment, reply = @reply, reacts = @reacts, created_at = @created_at, edited_at = @edited_at WHERE roomid = @roomid and idx = @idx',
+    );
+
+    const stmt_get_seen_markers_for_user: Sqlite.Statement<{ user_id: string }, SeenMarkerStorage> = db.prepare(
+        'SELECT user_id, room_id, idx FROM seen_markers WHERE user_id = @user_id',
+    );
+    const stmt_get_all_seen_markers: Sqlite.Statement<object, SeenMarkerStorage> = db.prepare(
+        'SELECT user_id, room_id, idx FROM seen_markers',
+    );
+    const stmt_set_seen_marker: Sqlite.Statement<SeenMarkerStorage, void> = db.prepare(
+        'INSERT INTO seen_markers (user_id, room_id, idx) VALUES (@user_id, @room_id, @idx) ON CONFLICT(user_id, room_id) DO UPDATE SET idx = MAX(seen_markers.idx, @idx)',
     );
     const stmt_get_group_permission: Sqlite.Statement<{ groupid: string, perm: string }, { groupid: string, perm: string }> = db.prepare(
         'SELECT perm, groupid FROM permission WHERE groupid = @groupid AND perm = @perm',
@@ -314,8 +396,9 @@ export async function sqlitestorage(file_name: string) {
         'DELETE FROM plugin WHERE plugin_name = @plugin_name AND key = @key',
     );
     const stmt_get_message: Sqlite.Statement<{ roomid: string, idx: number }, sqlite_message> = db.prepare(
-        'SELECT idx, roomid, text, url, userid, username, type, tags, img from messages WHERE roomid = @roomid and idx = @idx',
+        'SELECT idx, roomid, text, url, userid, username, type, tags, img, attachment, reply, reacts, created_at, edited_at from messages WHERE roomid = @roomid and idx = @idx',
     );
+
     const storage: SqliteStorageInterface = {
         db,
         file_name,
@@ -325,8 +408,9 @@ export async function sqlitestorage(file_name: string) {
             if (!room) {
                 return null;
             }
-            return room;
+            return sqlroom_to_room(room);
         },
+
 
         getAccountByLogin: async function (email, _password) {
             const raw_user = stmt_get_account_by_login.get({ email });
@@ -350,7 +434,7 @@ export async function sqlitestorage(file_name: string) {
             if (!value) {
                 throw new Error("Invalid Data");
             }
-            return value;
+            return value.map(sqlroom_to_room);
         },
 
         getAllAccounts: async function () {
@@ -369,9 +453,8 @@ export async function sqlitestorage(file_name: string) {
             stmt_create_account.run(user_to_sqluser(details));
         },
 
-
         createRoom: async function (details) {
-            stmt_create_room.run(details);
+            stmt_create_room.run(room_to_sqlroom(details));
         },
 
         updateAccount: async function (details) {
@@ -379,7 +462,7 @@ export async function sqlitestorage(file_name: string) {
         },
 
         updateRoom: async function (details) {
-            stmt_update_room.run(details);
+            stmt_update_room.run(room_to_sqlroom(details));
         },
 
         removeAccount: async function (userid) {
@@ -404,13 +487,34 @@ export async function sqlitestorage(file_name: string) {
             stmt_remove_device_trust.run({ conn_uuid });
         },
 
+        getSeenMarkersForUser: async function (user_id) {
+            return stmt_get_seen_markers_for_user.all({ user_id });
+        },
+
+        getAllSeenMarkers: async function () {
+            return stmt_get_all_seen_markers.all({});
+        },
+
+        setSeenMarker: async function (user_id, room_id, idx) {
+            stmt_set_seen_marker.run({ user_id, room_id, idx });
+        },
+
+        removeSeenMarkersForUser: async function (user_id) {
+            db.prepare('DELETE FROM seen_markers WHERE user_id = @user_id').run({ user_id });
+        },
+
+        removeSeenMarkersForRoom: async function (room_id) {
+            db.prepare('DELETE FROM seen_markers WHERE room_id = @room_id').run({ room_id });
+        },
+
+
         removeRoom: async function (roomid) {
             stmt_remove_room.run({ id: roomid });
         },
 
         getTextForRoom: async function (uuid, segment) {
             const start = segment * 5;
-            const end = (segment + 1) * 5;
+            const end = (segment + 1) * 5 - 1;
             const a = stmt_get_text_for_room.all({ roomid: uuid, lower: start, upper: end })
                 .map((message) => {
                     return sqlmessage_to_message(message);

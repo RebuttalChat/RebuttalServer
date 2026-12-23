@@ -9,6 +9,7 @@ import {
     type AccountStorage,
     type pluginData,
     type DeviceTrustStorage,
+    type SeenMarkerStorage,
 } from "./types.ts";
 
 
@@ -63,6 +64,12 @@ export interface StorageInterface {
     removeGroupPermission(groupname: string, permission: string): Promise<void>;
     removeGroup(groupname: string): Promise<void>;
     expendSignUp(invite: string): Promise<string | null>;
+
+    getSeenMarkersForUser(user_id: UserUUID): Promise<SeenMarkerStorage[]>;
+    getAllSeenMarkers(): Promise<SeenMarkerStorage[]>;
+    setSeenMarker(user_id: UserUUID, room_id: RoomUUID, idx: number): Promise<void>;
+    removeSeenMarkersForUser(user_id: UserUUID): Promise<void>;
+    removeSeenMarkersForRoom(room_id: RoomUUID): Promise<void>;
 
     getDeviceTrust(conn_uuid: ConnUUID): Promise<DeviceTrustStorage | null>;
     getDevicesForUser(user_id: UserUUID): Promise<DeviceTrustStorage[]>;

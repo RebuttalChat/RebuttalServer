@@ -13,6 +13,7 @@ export const AccountStorage = t.iface([], {
   "group": "string",
   "hidden": t.opt("boolean"),
   "two_factor_secret": t.opt("string"),
+  "public_seen": t.opt("boolean"),
 });
 
 export const DeviceTrustStorage = t.iface([], {
@@ -29,6 +30,8 @@ export const RoomStorage = t.iface([], {
   "name": "string",
   "type": "string",
   "position": "number",
+  "owner": t.opt("UserUUID"),
+  "members": t.opt(t.array("UserUUID")),
 });
 
 export const PermissionsStorage = t.iface([], {
@@ -47,6 +50,12 @@ export const idx = t.name("number");
 
 export const str = t.name("string");
 
+export const SeenMarkerStorage = t.iface([], {
+  "user_id": "UserUUID",
+  "room_id": "RoomUUID",
+  "idx": "number",
+});
+
 const exportedTypeSuite: t.ITypeSuite = {
   AccountStorage,
   DeviceTrustStorage,
@@ -57,5 +66,6 @@ const exportedTypeSuite: t.ITypeSuite = {
   bool,
   idx,
   str,
+  SeenMarkerStorage,
 };
 export default exportedTypeSuite;
