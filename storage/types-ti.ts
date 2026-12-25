@@ -64,7 +64,7 @@ export const StoredMessage = t.iface([], {
   "tags": t.array("UserUUID"),
   "attachment": t.array("string"),
   "reply": t.array("v1_shared_message_reference"),
-  "reacts": "v1_reacts",
+  "reacts": "v1_shared_reacts",
   "type": t.union("string", "null"),
   "user_name": "string",
   "img": "string",

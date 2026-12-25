@@ -2,8 +2,8 @@ import { type ConnUUID, type v0_shared_device } from "../protocol/iface/v0/share
 import {
     type UserUUID,
     type RoomUUID,
-    v1_shared_message_reference,
-    v1_reacts,
+    type v1_shared_message_reference,
+    type v1_shared_reacts,
 } from "../protocol/iface/v1/shared.iface.ts";
 
 export interface AccountStorage {
@@ -72,7 +72,7 @@ export interface StoredMessage {
     tags: UserUUID[];
     attachment: string[];
     reply: v1_shared_message_reference[];
-    reacts: v1_reacts;
+    reacts: v1_shared_reacts;
     type: string | null;
     user_name: string;
     img: string;
