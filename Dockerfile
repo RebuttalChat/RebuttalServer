@@ -17,7 +17,7 @@ RUN yarn install --frozen-lockfile && yarn run build
 FROM node:25-alpine3.22 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-RUN apk add --no-cache libunwind
+RUN apk add --no-cache libunwind ffmpeg
 COPY --from=server /app/node_modules ./node_modules
 COPY --from=server /app/protocol ./protocol
 COPY --from=server /app/storage ./storage
