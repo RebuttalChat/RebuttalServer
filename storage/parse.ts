@@ -1,7 +1,6 @@
 import {
-    type v1_shared_message_attachment,
     type v1_shared_message_reference,
-    type v1_reacts,
+    type v1_shared_reacts,
 } from '../protocol/iface/v1/shared.iface.ts';
 import { createCheckers, type Checker } from 'ts-interface-checker';
 import types_iface from './types-ti.ts';
@@ -29,9 +28,9 @@ function assert_array_of<T>(checker: Checker, value: unknown): asserts value is 
     }
 }
 
-export function parse_attachments(raw: string | null): v1_shared_message_attachment[] {
+export function parse_attachments(raw: string | null): string[] {
     const parsed: unknown = JSON.parse(raw ? raw : "[]");
-    assert_array_of<v1_shared_message_attachment>(
+    assert_array_of<string>(
         storage_checker.v1_shared_message_attachment,
         parsed,
     );
@@ -48,8 +47,8 @@ export function parse_replies(raw: string | null): v1_shared_message_reference[]
 }
 
 
-export function parse_reacts(raw: string | null): v1_reacts {
+export function parse_reacts(raw: string | null): v1_shared_reacts {
     const parsed: unknown = JSON.parse(raw ? raw : "{}");
-    assert_type<v1_reacts>(storage_checker.v1_reacts, parsed);
+    assert_type<v1_shared_reacts>(storage_checker.v1_shared_reacts, parsed);
     return parsed;
 }
