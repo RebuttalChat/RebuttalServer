@@ -1,65 +1,18 @@
-import fs from 'fs';
-import path from 'path';
 import event from '../../events.ts';
 import { type rebuttal } from '../../types.ts';
 import { type UserUUID, type v1_shared_upload } from '../../protocol/iface/v1/shared.iface.ts';
+import { upload_manager } from './upload_manager.ts';
 
 export function resolve_user_upload_file(user_id: UserUUID, raw_path: string): string | null {
-    const user_dir = path.resolve('./uploads', user_id);
-    const prefix = `/uploads/${user_id}/`;
-    if (!raw_path.startsWith(prefix)) {
-        return null;
-    }
-    const file_name = raw_path.slice(prefix.length);
-    if (!file_name || file_name.includes('/') || file_name.includes('\\') || file_name === '.' || file_name === '..') {
-        return null;
-    }
-    const candidate = path.resolve(user_dir, file_name);
-    if (!candidate.startsWith(user_dir + path.sep)) {
-        return null;
-    }
-    return candidate;
+    return upload_manager.resolve_user_file(user_id, raw_path);
 }
 
 export function resolve_any_upload_file(raw_path: string): string | null {
-    const match = /^\/uploads\/([^/\\]+)\/([^/\\]+)$/.exec(raw_path);
-    if (!match) {
-        return null;
-    }
-    const [, owner_id, file_name] = match;
-    if (owner_id === '.' || owner_id === '..' || file_name === '.' || file_name === '..') {
-        return null;
-    }
-    return resolve_user_upload_file(owner_id, raw_path);
+    return upload_manager.resolve_any_file(raw_path)?.disk_path ?? null;
 }
 
 export async function list_user_uploads(user_id: UserUUID): Promise<v1_shared_upload[]> {
-    const user_dir = path.join('./uploads', user_id);
-    if (!fs.existsSync(user_dir)) {
-        return [];
-    }
-    const entries = await fs.promises.readdir(user_dir, { withFileTypes: true });
-    const uploads: v1_shared_upload[] = [];
-    for (const entry of entries) {
-        if (!entry.isFile()) {
-            continue;
-        }
-        const full_path = path.join(user_dir, entry.name);
-        try {
-            const stat = await fs.promises.stat(full_path);
-            uploads.push({
-                path: `/uploads/${user_id}/${entry.name}`,
-                file_name: entry.name,
-                user_id,
-                uploaded_at: Math.floor(stat.mtimeMs),
-                size: stat.size,
-            });
-        } catch {
-            continue;
-        }
-    }
-
-    return uploads;
+    return upload_manager.list_user_uploads(user_id);
 }
 
 export async function delete_user_account(
@@ -73,8 +26,7 @@ export async function delete_user_account(
     }
 
     if (with_vengeance) {
-        const user_upload_dir = path.join('./uploads', target_user_id);
-        await fs.promises.rm(user_upload_dir, { recursive: true, force: true });
+        await upload_manager.delete_all_uploads(target_user_id);
 
         const rooms = await server.storage.getAllRooms();
         for (const room of rooms) {

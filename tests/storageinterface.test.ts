@@ -2,13 +2,16 @@ import { jsonstorage } from '../storage/json.ts';
 import { mysqlstorage } from '../storage/mysql.ts';
 import { sqlitestorage } from '../storage/sqlite.ts';
 import { create_storage_guard } from '../storage/guard.ts';
-
+import path from 'path';
+import os from 'os';
+import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
-import { StorageInterface } from '../storage/interface.ts';
+import { type BackendStorageInterface } from '../storage/interface.ts';
+import { upload_manager } from '../handler/v1/upload_manager.ts';
 
 let databasecouter = 0;
 
-const backends_to_test: [string, () => Promise<StorageInterface>][] = [
+const backends_to_test: [string, () => Promise<BackendStorageInterface>][] = [
     ['json', () => { return jsonstorage(null) }],
     ['sqlite', () => { return sqlitestorage("") }],
 ];
@@ -165,25 +168,19 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         const room_uuid = uuidv4();
         const user_uuid = uuidv4();
         for (let count = 0; count < 20; count++) {
-            await storage.addNewMessage({
-                ref: {
-                    room_id: room_uuid,
-                    idx: 0,
+            await storage.addNewMessage(
+                room_uuid,
+                user_uuid,
+                {
+                    text: ' Message ' + count,
+                    tags: [],
+                    url: [],
+                    attachment: [],
+                    reply: [],
                 },
-                text: ' Message ' + count,
-                user_id: user_uuid,
-                user_name: 'userName',
-                tags: [],
-                url: [],
-                attachment: [],
-                reply: [],
-                reacts: {},
-                type: null,
-                img: '',
-                created_at: 0,
-                edited_at: null,
-            });
+            );
         }
+
 
 
         const segment = await storage.getTextRoomNewestSegment(room_uuid);
@@ -216,7 +213,7 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
             tags: [],
             text: 'A whole new meaning',
             user_id: user_uuid,
-            user_name: 'userName',
+            user_name: '',
             url: [],
             attachment: [],
             reply: [],
@@ -239,7 +236,7 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
             tags: [],
             text: 'A whole new meaning',
             user_id: user_uuid,
-            user_name: 'userName',
+            user_name: '',
         });
         expect(messages[0]).toMatchObject({
             ref: {
@@ -770,73 +767,91 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         const created_ts = 1000;
         const edited_ts = 2000;
 
-        await storage.addNewMessage({
-            ref: { room_id: room_uuid, idx: 0 },
-            text: 'message with metadata',
-            url: ['https://www.example.com/article'],
-            user_id: user1,
-            tags: [user2],
-            attachment: [{ type: 'image/*', url: '/uploads/test.png' }],
-            reply: [{ room_id: room_uuid, idx: 0 }],
-            reacts: { [user1]: '👍', [user2]: '🔥' },
-            type: null,
-            user_name: 'dabid',
-            img: '',
-            created_at: created_ts,
-            edited_at: null,
+        const tmp_src = path.join(os.tmpdir(), `rebuttal_test_${uuidv4()}.png`);
+        await fs.promises.copyFile(path.resolve('./tests/white.png'), tmp_src);
+        const uploaded = await upload_manager.commit_upload({
+            namespace: user1,
+            upload_uuid: uuidv4(),
+            original_file_name: 'test.png',
+            canonical_ext: 'png',
+            mime_type: 'image/png',
+            temp_path: tmp_src,
+            thumb_temp_path: `${tmp_src}.webp`,
+            has_thumbnail: false,
         });
 
-        const initial = await storage.getMessage(room_uuid, 0);
-        expect(initial).toEqual({
-            ref: { room_id: room_uuid, idx: 0 },
-            text: 'message with metadata',
-            url: ['https://www.example.com/article'],
-            user_id: user1,
-            tags: [user2],
-            attachment: [{ type: 'image/*', url: '/uploads/test.png' }],
-            reply: [{ room_id: room_uuid, idx: 0 }],
-            reacts: { [user1]: '👍', [user2]: '🔥' },
-            type: null,
-            user_name: 'dabid',
-            img: '',
-            created_at: created_ts,
-            edited_at: null,
-        });
+        try {
+            const created = await storage.addNewMessage(
+                room_uuid,
+                user1,
+                {
+                    text: 'message with metadata',
+                    url: ['https://example.com'],
+                    tags: [user2],
+                    attachment: [uploaded.path],
+                    reply: [{ room_id: room_uuid, idx: 0 }],
+                },
+            );
+            await storage.updateMessage({
+                ...created,
+                reacts: { [user1]: '👍', [user2]: '🔥' },
+                created_at: created_ts,
+            });
 
-        // Update message with edited_at and modified reacts
-        await storage.updateMessage({
-            ref: { room_id: room_uuid, idx: 0 },
-            text: 'edited message with metadata',
-            url: ['https://example.com'],
-            user_id: user1,
-            tags: [user2],
-            attachment: [{ type: 'image/*', url: '/uploads/test.png' }],
-            reply: [{ room_id: room_uuid, idx: 0 }],
-            reacts: { [user2]: '🔥' },
-            type: null,
-            user_name: 'dabid',
-            img: '',
-            created_at: created_ts,
-            edited_at: edited_ts,
-        });
+            const initial = await storage.getMessage(room_uuid, 0);
+            expect(initial).toEqual({
+                ref: { room_id: room_uuid, idx: 0 },
+                text: 'message with metadata',
+                url: ['https://example.com'],
+                user_id: user1,
+                tags: [user2],
+                attachment: [uploaded],
+                reply: [{ room_id: room_uuid, idx: 0 }],
+                reacts: { [user1]: '👍', [user2]: '🔥' },
+                type: null,
+                user_name: '',
+                img: '',
+                created_at: created_ts,
+                edited_at: null,
+            });
 
-        const updated = await storage.getMessage(room_uuid, 0);
-        expect(updated?.created_at).toBe(created_ts);
-        expect(updated?.edited_at).toBe(edited_ts);
-        expect(updated?.reacts).toEqual({ [user2]: '🔥' });
+            // Update message with edited_at and modified reacts
+            await storage.updateMessage({
+                ref: { room_id: room_uuid, idx: 0 },
+                text: 'edited message with metadata',
+                url: ['https://example.com'],
+                user_id: user1,
+                tags: [user2],
+                attachment: [uploaded],
+                reply: [{ room_id: room_uuid, idx: 0 }],
+                reacts: { [user2]: '🔥' },
+                type: null,
+                user_name: '',
+                img: '',
+                created_at: created_ts,
+                edited_at: edited_ts,
+            });
 
-        // Remove message preserves created_at, sets edited_at, and clears metadata
-        await storage.removeMessage(room_uuid, 0);
-        const removed = await storage.getMessage(room_uuid, 0);
-        expect(removed).toMatchObject({
-            text: '*Message Removed*',
-            url: [],
-            attachment: [],
-            reply: [],
-            reacts: {},
-            created_at: created_ts,
-        });
-        expect(removed?.edited_at).not.toBeNull();
+            const updated = await storage.getMessage(room_uuid, 0);
+            expect(updated?.created_at).toBe(created_ts);
+            expect(updated?.edited_at).toBe(edited_ts);
+            expect(updated?.reacts).toEqual({ [user2]: '🔥' });
+
+            // Remove message preserves created_at, sets edited_at, and clears metadata
+            await storage.removeMessage(room_uuid, 0);
+            const removed = await storage.getMessage(room_uuid, 0);
+            expect(removed).toMatchObject({
+                text: '*Message Removed*',
+                url: [],
+                attachment: [],
+                reply: [],
+                reacts: {},
+                created_at: created_ts,
+            });
+            expect(removed?.edited_at).not.toBeNull();
+        } finally {
+            await upload_manager.delete_all_uploads(user1);
+        }
         await storage.exit();
     });
 

@@ -78,6 +78,7 @@ export type rebuttalSocket = WebSocket & {
 
 export interface rebuttal {
     config: config;
+    verbose: boolean,
     config_path: string;
     pending_restart_config: {
         plugins: string[];
@@ -134,7 +135,6 @@ export interface rebuttal {
 
 export type rebuttalInternal = rebuttal & {
     wss: WebSocketServer;
-    verbose: boolean,
     startConnection(ws: rebuttalSocket): void;
     populateNewConfig(): Promise<void>;
     init(): void;

@@ -38,7 +38,6 @@ import { handle_revoke_device } from './packets/revoke_device.ts';
 import { handle_begin_two_factor_setup } from './packets/begin_two_factor_setup.ts';
 import { handle_confirm_two_factor_setup } from './packets/confirm_two_factor_setup.ts';
 import { handle_disable_two_factor } from './packets/disable_two_factor.ts';
-import { handle_upload } from './packets/upload.ts';
 import { handle_list_uploads } from './packets/list_uploads.ts';
 import { handle_delete_upload } from './packets/delete_upload.ts';
 import { handle_set_avatar } from './packets/set_avatar.ts';
@@ -86,7 +85,6 @@ const packet_handlers: v1_handler_map = {
     begin_two_factor_setup: handle_begin_two_factor_setup,
     confirm_two_factor_setup: handle_confirm_two_factor_setup,
     disable_two_factor: handle_disable_two_factor,
-    upload: handle_upload,
     list_uploads: handle_list_uploads,
     delete_upload: handle_delete_upload,
     set_avatar: handle_set_avatar,
@@ -124,6 +122,15 @@ function redact_packet(packet: Record<string, unknown>): Record<string, unknown>
 
 
 function assert_v1_packet(data: unknown): asserts data is v1_cts_packet {
+    if (data !== null && typeof data === 'object' && 'type' in data && typeof data.type === 'string') {
+        const checker_key = `v1_cts_${data.type}`;
+        if (!(checker_key in checker)) {
+            throw new Error(`Unknown v1 packet type: "${data.type}"`);
+        }
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+        const specific = (checker as Record<string, { check: (v: unknown) => void }>)[checker_key];
+        specific.check(data);
+    }
     checker.v1_cts_packet.check(data);
 }
 
@@ -229,7 +236,8 @@ export const protocolv1 = {
             throw new Error('logged in user without a peer_id');
         }
         if (server.verbose) {
-            console.log(redact_packet(packet));
+            // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+            console.log(redact_packet(data as Record<string, unknown>));
         }
         assert_v1_packet(data);
         const authed_socket: authenticated_socket = Object.assign(socket, {

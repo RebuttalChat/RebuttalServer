@@ -24,6 +24,8 @@ import { checker } from './protocol/checker.ts';
 import { type contextMenu, type rebuttalSocket, type config, type rebuttalInternal } from './types.ts';
 import protocolv0 from './handler/v0/p.ts';
 import protocolv1 from './handler/v1/p.ts';
+import { register_upload_route } from './handler/v1/http_upload.ts';
+
 
 export async function create_rebuttal(config: config, config_path: string) {
     const app = express();
@@ -926,6 +928,7 @@ export async function create_rebuttal(config: config, config_path: string) {
     event.trigger('serverprep', {}).catch((e) => {
         console.log(e);
     });
+    register_upload_route(rebuttal);
     rebuttal.init();
 
     event.trigger('serverstart', {}).catch((e) => {

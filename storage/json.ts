@@ -8,13 +8,13 @@ import {
     type pluginData,
     type DeviceTrustStorage,
     type SeenMarkerStorage,
+    type StoredMessage,
 } from './types.ts';
 import {
-    type v1_shared_message_real,
-    type v1_shared_message_attachment,
     type v1_shared_message_reference,
 } from '../protocol/iface/v1/shared.iface.ts';
-import { type StorageInterface } from './interface.ts';
+import { type BackendStorageInterface } from './interface.ts';
+
 
 const current_schema_version = 1;
 
@@ -31,8 +31,9 @@ interface internalStorage {
 }
 
 export interface RoomMessages {
-    [key: string]: v1_shared_message_real[];
+    [key: string]: StoredMessage[];
 }
+
 
 export interface signUps {
     [key: string]: string;
@@ -110,10 +111,20 @@ export async function jsonstorage(file_name: string | null) {
 
                     const has_user = legacy.user_id !== null && legacy.user_id !== undefined;
                     const legacy_img = typeof legacy.img === 'string' ? legacy.img : '';
-                    const attachments: v1_shared_message_attachment[] = Array.isArray(legacy.attachment)
-                        ? (legacy.attachment as v1_shared_message_attachment[])
+                    const attachments: string[] = Array.isArray(legacy.attachment)
+                        ? (legacy.attachment as unknown[])
+                            .map((item) => {
+                                if (typeof item === 'string') return item;
+                                if (item && typeof item === 'object') {
+                                    const rec = item as Record<string, unknown>;
+                                    if (typeof rec.path === 'string') return rec.path;
+                                    if (typeof rec.url === 'string') return rec.url;
+                                }
+                                return '';
+                            })
+                            .filter((p) => p.length > 0)
                         : has_user && legacy_img.length > 0
-                            ? [{ type: 'image/*', url: legacy_img }]
+                            ? [legacy_img]
                             : [];
 
                     return {
@@ -133,7 +144,10 @@ export async function jsonstorage(file_name: string | null) {
                         type: typeof legacy.type === 'string' ? legacy.type : null,
                         user_name: typeof legacy.user_name === 'string' ? legacy.user_name : '',
                         img: has_user ? '' : legacy_img,
-                    } as v1_shared_message_real;
+                        created_at: typeof legacy.created_at === 'number' ? legacy.created_at : 0,
+                        edited_at: typeof legacy.edited_at === 'number' ? legacy.edited_at : null,
+                    } as StoredMessage;
+
                 });
             }
         }
@@ -142,8 +156,7 @@ export async function jsonstorage(file_name: string | null) {
         await save();
     }
 
-
-    const jsonstorage: StorageInterface = {
+    const jsonstorage: BackendStorageInterface = {
         getRoomByID: async function (roomid) {
             let retroom = null;
             for (const room of storage.rooms) {

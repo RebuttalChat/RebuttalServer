@@ -1,5 +1,4 @@
-import fs from 'fs';
-import { list_user_uploads, resolve_user_upload_file } from '../helpers.ts';
+import { upload_manager } from '../upload_manager.ts';
 import { type v1_packet_handler } from '../types.ts';
 
 export const handle_delete_upload: v1_packet_handler<'delete_upload'> = async (server, socket, packet) => {
@@ -14,16 +13,20 @@ export const handle_delete_upload: v1_packet_handler<'delete_upload'> = async (s
             return;
         }
     }
-    const disk_path = resolve_user_upload_file(target_user_id, packet.path);
-    if (!disk_path || !fs.existsSync(disk_path)) {
+    const deleted = await upload_manager.delete_upload(target_user_id, packet.path);
+    if (!deleted) {
         server.sendTo(socket, { type: 'warning', reason: 'Upload not found' });
         return;
     }
-    await fs.promises.unlink(disk_path);
-    const uploads = await list_user_uploads(target_user_id);
-    server.sendTo(socket, {
-        type: 'update_uploads',
+    const uploads = await upload_manager.list_user_uploads(target_user_id);
+    const update_packet = {
+        type: 'update_uploads' as const,
         user_id: target_user_id,
         uploads,
-    });
+    };
+    server.sendToID(target_user_id, update_packet);
+    if (target_user_id !== socket.id) {
+        server.sendTo(socket, update_packet);
+    }
+
 };

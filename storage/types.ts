@@ -1,5 +1,10 @@
 import { type ConnUUID, type v0_shared_device } from "../protocol/iface/v0/shared.iface.ts";
-import { type UserUUID, type RoomUUID } from "../protocol/iface/v1/shared.iface.ts";
+import {
+    type UserUUID,
+    type RoomUUID,
+    v1_shared_message_reference,
+    v1_reacts,
+} from "../protocol/iface/v1/shared.iface.ts";
 
 export interface AccountStorage {
     id: UserUUID;
@@ -57,4 +62,20 @@ export interface SeenMarkerStorage {
     user_id: UserUUID;
     room_id: RoomUUID;
     idx: number;
+}
+
+export interface StoredMessage {
+    ref: v1_shared_message_reference;
+    text: string;
+    url: string[];
+    user_id: UserUUID | null;
+    tags: UserUUID[];
+    attachment: string[];
+    reply: v1_shared_message_reference[];
+    reacts: v1_reacts;
+    type: string | null;
+    user_name: string;
+    img: string;
+    created_at: number;
+    edited_at: number | null;
 }

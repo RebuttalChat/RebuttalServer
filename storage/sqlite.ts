@@ -7,14 +7,13 @@ import {
     type DeviceTrustStorage,
     type SeenMarkerStorage,
     type pluginData,
+    type StoredMessage,
 } from './types.ts';
 import Sqlite, { type Database } from 'better-sqlite3';
 import { type v0_shared_device_type } from '../protocol/iface/v0/shared.iface.ts';
-import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
-import { type StorageInterface } from './interface.ts';
+import { type BackendStorageInterface } from './interface.ts';
 import {
     parse_string_list,
-    parse_attachments,
     parse_replies,
     parse_reacts,
 } from './parse.ts';
@@ -148,8 +147,33 @@ function room_to_sqlroom(in_room: RoomStorage): sqlite_room {
         members: JSON.stringify(in_room.members ?? []),
     };
 }
+function parse_stored_attachments(raw: string | null): string[] {
+    if (!raw) {
+        return [];
+    }
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) {
+            return [];
+        }
+        return parsed
+            .map((item: unknown) => {
+                if (typeof item === 'string') return item;
+                if (item && typeof item === 'object') {
+                    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+                    const rec = item as Record<string, unknown>;
+                    if (typeof rec.path === 'string') return rec.path;
+                    if (typeof rec.url === 'string') return rec.url;
+                }
+                return '';
+            })
+            .filter((p) => p.length > 0);
+    } catch {
+        return [];
+    }
+}
 
-function sqlmessage_to_message(in_message: sqlite_message): v1_shared_message_real {
+function sqlmessage_to_message(in_message: sqlite_message): StoredMessage {
     return {
         ref: {
             room_id: in_message.roomid,
@@ -162,7 +186,7 @@ function sqlmessage_to_message(in_message: sqlite_message): v1_shared_message_re
         type: in_message.type,
         tags: parse_string_list(in_message.tags),
         img: in_message.img ?? '',
-        attachment: parse_attachments(in_message.attachment),
+        attachment: parse_stored_attachments(in_message.attachment),
         reply: parse_replies(in_message.reply),
         reacts: parse_reacts(in_message.reacts),
         created_at: in_message.created_at ?? 0,
@@ -170,7 +194,7 @@ function sqlmessage_to_message(in_message: sqlite_message): v1_shared_message_re
     };
 }
 
-function message_to_sqlmessage(in_message: v1_shared_message_real): sqlite_message {
+function message_to_sqlmessage(in_message: StoredMessage): sqlite_message {
     return {
         idx: in_message.ref.idx,
         roomid: in_message.ref.room_id,
@@ -189,7 +213,7 @@ function message_to_sqlmessage(in_message: v1_shared_message_real): sqlite_messa
     };
 }
 
-type SqliteStorageInterface = StorageInterface & {
+type SqliteStorageInterface = BackendStorageInterface & {
     db: Database;
     file_name: string;
 };
@@ -246,7 +270,7 @@ const sqlite_migrations: Array<{ version: number; up: (db: Database) => void }> 
                 const has_user = row.userid !== null && row.userid.length > 0;
                 const legacy_img = row.img ?? '';
                 const attachments = has_user && legacy_img.length > 0
-                    ? JSON.stringify([{ type: 'image/*', url: legacy_img }])
+                    ? JSON.stringify([legacy_img])
                     : '[]';
 
                 update_stmt.run({

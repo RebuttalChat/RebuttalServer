@@ -1,4 +1,3 @@
-import { type v1_shared_message_real } from '../../../protocol/iface/v1/shared.iface.ts';
 import { type v1_packet_handler } from '../types.ts';
 
 export const handle_invite_private_room: v1_packet_handler<'invite_private_room'> = async (server, socket, packet) => {
@@ -51,26 +50,17 @@ export const handle_invite_private_room: v1_packet_handler<'invite_private_room'
     await server.sendPrivateRoomOverview();
 
     if (room.type === 'text') {
-        const system_message: v1_shared_message_real = {
-            ref: {
-                room_id: room.id,
-                idx: 0,
-            },
-            text: `${added_names.join(', ')} joined the room`,
-            url: [],
-            user_id: null,
-            tags: [],
-            attachment: [],
-            reply: [],
-            reacts: {},
-            type: 'system',
-            user_name: 'Server',
-            img: '',
-            created_at: Date.now(),
-            edited_at: null,
-        };
-
-        await server.storage.addNewMessage(system_message);
+        const system_message = await server.storage.addNewPluginMessage(
+            'system',
+            room.id,
+            'Server',
+            '',
+            `${added_names.join(', ')} joined the room`,
+            [],
+            [],
+            [],
+            [],
+        );
         await server.sendUpdatesMessages(room.id);
         await server.sendToRoomMembers(room.id, {
             type: 'send_message',
