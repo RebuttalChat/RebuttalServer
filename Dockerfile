@@ -5,7 +5,6 @@ COPY package.json yarn.lock ./
 COPY protocol/ ./protocol
 COPY storage/ ./storage
 RUN yarn install --frozen-lockfile \
-    && yarn run build-protocol-iface \
     && yarn run build-storage-iface \
     && yarn install --production --prefer-offline --frozen-lockfile
 
