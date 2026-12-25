@@ -7,13 +7,12 @@ import {
     type AccountStorage,
     type RoomStorage,
     type DeviceTrustStorage,
+    type StoredMessage,
 } from './types.ts';
-import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
-import { type StorageInterface } from './interface.ts';
+import { type BackendStorageInterface } from './interface.ts';
 import { type v0_shared_device_type } from '../protocol/iface/v0/shared.iface.ts';
 import {
     parse_string_list,
-    parse_attachments,
     parse_replies,
     parse_reacts,
 } from './parse.ts';
@@ -127,7 +126,32 @@ function device_to_sqldevice(rec: DeviceTrustStorage): sql_device_trust {
     };
 }
 
-function sqlmessage_to_message(in_message: sql_message): v1_shared_message_real {
+function parse_stored_attachments(raw: string | null): string[] {
+    if (!raw) {
+        return [];
+    }
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) {
+            return [];
+        }
+        return parsed
+            .map((item: unknown) => {
+                if (typeof item === 'string') return item;
+                if (item && typeof item === 'object') {
+                    const rec = item as Record<string, unknown>;
+                    if (typeof rec.path === 'string') return rec.path;
+                    if (typeof rec.url === 'string') return rec.url;
+                }
+                return '';
+            })
+            .filter((p) => p.length > 0);
+    } catch {
+        return [];
+    }
+}
+
+function sqlmessage_to_message(in_message: sql_message): StoredMessage {
     return {
         ref: {
             room_id: in_message.roomid,
@@ -140,7 +164,7 @@ function sqlmessage_to_message(in_message: sql_message): v1_shared_message_real 
         type: in_message.type,
         tags: parse_string_list(in_message.tags),
         img: in_message.img ?? '',
-        attachment: parse_attachments(in_message.attachment),
+        attachment: parse_stored_attachments(in_message.attachment),
         reply: parse_replies(in_message.reply),
         reacts: parse_reacts(in_message.reacts),
         created_at: in_message.created_at ?? 0,
@@ -148,7 +172,7 @@ function sqlmessage_to_message(in_message: sql_message): v1_shared_message_real 
     };
 }
 
-function message_to_sqlmessage(in_message: v1_shared_message_real): sql_message {
+function message_to_sqlmessage(in_message: StoredMessage): sql_message {
     return {
         idx: in_message.ref.idx,
         roomid: in_message.ref.room_id,
@@ -241,7 +265,7 @@ export async function mysqlstorage(user: string, password: string, database: str
                     const has_user = row.userid !== null && row.userid.length > 0;
                     const legacy_img = row.img ?? '';
                     const attachments = has_user && legacy_img.length > 0
-                        ? JSON.stringify([{ type: 'image/*', url: legacy_img }])
+                        ? JSON.stringify([legacy_img])
                         : '[]';
 
                     await c.execute(
@@ -281,8 +305,7 @@ export async function mysqlstorage(user: string, password: string, database: str
         }
     }
     await run_mysql_migrations();
-
-    const storage: StorageInterface = {
+    const storage: BackendStorageInterface = {
         getRoomByID: async function (id: string) {
             const [rows] = await conn.execute<RowDataPacket[]>(
                 'SELECT * FROM room WHERE id = :id',
@@ -431,7 +454,7 @@ export async function mysqlstorage(user: string, password: string, database: str
             throw new Error("unimplemented");
         },
 
-        addNewMessage: async function (message: v1_shared_message_real) {
+        addNewMessage: async function (message: StoredMessage) {
             await conn.execute(
                 'INSERT INTO messages (idx, roomid, text, url, userid, username, type, tags, img, attachment, reply, reacts, created_at, edited_at) VALUES (:idx, :roomid, :text, :url, :userid, :username, :type, :tags, :img, :attachment, :reply, :reacts, :created_at, :edited_at)',
                 message_to_sqlmessage(message),
@@ -446,7 +469,7 @@ export async function mysqlstorage(user: string, password: string, database: str
             throw new Error("Invalid Data");
         },
 
-        updateMessage: async function (contents: v1_shared_message_real) {
+        updateMessage: async function (contents: StoredMessage) {
             await conn.execute(
                 'UPDATE messages SET text=:text, url=:url, type=:type, img=:img, userid=:userid, username=:username, tags=:tags, attachment=:attachment, reply=:reply, reacts=:reacts, created_at=:created_at, edited_at=:edited_at WHERE roomid = :roomid and idx = :idx',
                 message_to_sqlmessage(contents),

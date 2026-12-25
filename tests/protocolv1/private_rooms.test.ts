@@ -673,22 +673,17 @@ describe('protocol v1 private rooms & seen privacy', () => {
             owner: dabid.id,
             members: [dabid.id, crag.id],
         });
-        await fx.rebuttal.storage.addNewMessage({
-            ref: { room_id: private_room_id, idx: 0 },
-            user_id: dabid.id,
-            user_name: dabid.name,
-            text: 'prior private message',
-            tags: [],
-            url: [],
-            attachment: [],
-            reply: [],
-            reacts: {},
-            type: null,
-            img: '',
-            created_at: Date.now(),
-            edited_at: null,
-        });
-
+        await fx.rebuttal.storage.addNewMessage(
+            private_room_id,
+            dabid.id,
+            {
+                text: 'prior private message',
+                tags: [],
+                url: [],
+                attachment: [],
+                reply: [],
+            },
+        );
 
         // Non-owner Crag cannot kick owner Dabid
         await fx

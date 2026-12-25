@@ -1,5 +1,4 @@
 import event from '../../../events.ts';
-import { type v1_shared_message_real } from '../../../protocol/iface/v1/shared.iface.ts';
 import { type v1_packet_handler } from '../types.ts';
 
 export const handle_message: v1_packet_handler<'message'> = async (server, socket, packet) => {
@@ -22,7 +21,6 @@ export const handle_message: v1_packet_handler<'message'> = async (server, socke
         return;
     }
 
-
     const allow_create = await event.trigger('messagecreate', {
         roomUuid: packet.room_id,
         message: packet.message,
@@ -43,27 +41,11 @@ export const handle_message: v1_packet_handler<'message'> = async (server, socke
         return;
     }
 
-    const full_message: v1_shared_message_real = {
-        ref: {
-            room_id: packet.room_id,
-            idx: 0,
-        },
-        user_id: socket.id,
-        user_name: '',
-        text: packet.message.text,
-        tags: packet.message.tags,
-        url: packet.message.url,
-        attachment: packet.message.attachment,
-        reply: packet.message.reply,
-        reacts: {},
-        type: '',
-        img: '',
-        created_at: Date.now(),
-        edited_at: null,
-    };
-
-
-    await server.storage.addNewMessage(full_message);
+    const full_message = await server.storage.addNewMessage(
+        packet.room_id,
+        socket.id,
+        packet.message,
+    );
 
     server.sendTo(socket, {
         type: 'message_receipt',

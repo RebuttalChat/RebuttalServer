@@ -56,6 +56,22 @@ export const SeenMarkerStorage = t.iface([], {
   "idx": "number",
 });
 
+export const StoredMessage = t.iface([], {
+  "ref": "v1_shared_message_reference",
+  "text": "string",
+  "url": t.array("string"),
+  "user_id": t.union("UserUUID", "null"),
+  "tags": t.array("UserUUID"),
+  "attachment": t.array("string"),
+  "reply": t.array("v1_shared_message_reference"),
+  "reacts": "v1_reacts",
+  "type": t.union("string", "null"),
+  "user_name": "string",
+  "img": "string",
+  "created_at": "number",
+  "edited_at": t.union("number", "null"),
+});
+
 const exportedTypeSuite: t.ITypeSuite = {
   AccountStorage,
   DeviceTrustStorage,
@@ -67,5 +83,6 @@ const exportedTypeSuite: t.ITypeSuite = {
   idx,
   str,
   SeenMarkerStorage,
+  StoredMessage,
 };
 export default exportedTypeSuite;
