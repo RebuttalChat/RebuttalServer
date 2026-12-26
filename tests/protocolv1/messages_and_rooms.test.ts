@@ -323,4 +323,38 @@ describe('protocol v1 text', () => {
             .expectClosed();
     });
 
+    it('updating older message', async () => {
+        expect.hasAssertions();
+        const room_id = fx.rooms.prefilled.id;
+        const target_idx = 2;
+        const edited_text = 'Edited historical message 2';
+
+        await fx
+            .connect_v1()
+            .sendJson({
+                type: 'update_message',
+                message: {
+                    ref: { room_id, idx: target_idx },
+                    text: edited_text,
+                },
+            })
+            .waitForJson(
+                (r) => {
+                    if (r.type !== 'update_text' || r.room_id !== room_id) {
+                        return false;
+                    }
+                    expect(r.segment).toBe(0);
+                    expect(r.messages).toHaveLength(5);
+                    const edited = r.messages.find((m) => m.ref.idx === target_idx);
+                    expect(edited).toBeDefined();
+                    expect(edited?.text).toBe(edited_text);
+                    expect(typeof edited?.edited_at).toBe('number');
+                    expect(edited?.edited_at).not.toBeNull();
+                    return true;
+                },
+                { timeout: 1000 },
+            )
+            .close()
+            .expectClosed();
+    });
 });
