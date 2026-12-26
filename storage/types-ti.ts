@@ -13,6 +13,7 @@ export const AccountStorage = t.iface([], {
   "group": "string",
   "hidden": t.opt("boolean"),
   "two_factor_secret": t.opt("string"),
+  "public_seen": t.opt("boolean"),
 });
 
 export const DeviceTrustStorage = t.iface([], {
@@ -29,6 +30,8 @@ export const RoomStorage = t.iface([], {
   "name": "string",
   "type": "string",
   "position": "number",
+  "owner": t.opt("UserUUID"),
+  "members": t.opt(t.array("UserUUID")),
 });
 
 export const PermissionsStorage = t.iface([], {
@@ -47,6 +50,28 @@ export const idx = t.name("number");
 
 export const str = t.name("string");
 
+export const SeenMarkerStorage = t.iface([], {
+  "user_id": "UserUUID",
+  "room_id": "RoomUUID",
+  "idx": "number",
+});
+
+export const StoredMessage = t.iface([], {
+  "ref": "v1_shared_message_reference",
+  "text": "string",
+  "url": t.array("string"),
+  "user_id": t.union("UserUUID", "null"),
+  "tags": t.array("UserUUID"),
+  "attachment": t.array("string"),
+  "reply": t.array("v1_shared_message_reference"),
+  "reacts": "v1_shared_reacts",
+  "type": t.union("string", "null"),
+  "user_name": "string",
+  "img": "string",
+  "created_at": "number",
+  "edited_at": t.union("number", "null"),
+});
+
 const exportedTypeSuite: t.ITypeSuite = {
   AccountStorage,
   DeviceTrustStorage,
@@ -57,5 +82,7 @@ const exportedTypeSuite: t.ITypeSuite = {
   bool,
   idx,
   str,
+  SeenMarkerStorage,
+  StoredMessage,
 };
 export default exportedTypeSuite;

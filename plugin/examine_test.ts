@@ -72,11 +72,6 @@ export const examine_test_plugin: pluginInterface = {
                 permission_required: 'examineTarget',
                 option: 'examine_target',
             });
-            server.contextmenu.room.push({
-                label: 'Examine Room',
-                permission_required: 'examineTarget',
-                option: 'examine_target',
-            });
             server.contextmenu.text_room.push({
                 label: 'Examine Text Room',
                 permission_required: 'examineTarget',
@@ -87,12 +82,23 @@ export const examine_test_plugin: pluginInterface = {
                 permission_required: 'examineTarget',
                 option: 'examine_target',
             });
+            server.contextmenu.private_text_room.push({
+                label: 'Examine Private Text Room',
+                permission_required: 'examineTarget',
+                option: 'examine_target',
+            });
+            server.contextmenu.private_voice_room.push({
+                label: 'Examine Private Voice Room',
+                permission_required: 'examineTarget',
+                option: 'examine_target',
+            });
             server.contextmenu.message.push({
                 label: 'Examine Message',
                 permission_required: 'examineTarget',
                 option: 'examine_target',
             });
         });
+
 
         /* A custom context menu item has been selected. */
         event.listen('usercontextmenucallback', priority.NORMAL, (ev) => {
@@ -148,7 +154,12 @@ export const examine_test_plugin: pluginInterface = {
                         ),
                     );
 
-                } else if (ctx === 'room' || ctx === 'textroom' || ctx === 'voiceroom') {
+                } else if (
+                    ctx === 'text_room' ||
+                    ctx === 'voice_room' ||
+                    ctx === 'private_text_room' ||
+                    ctx === 'private_voice_room'
+                ) {
                     const room = await server.storage.getRoomByID(value);
                     const newest_seg =
                         room && room.type === 'text'
@@ -163,6 +174,11 @@ export const examine_test_plugin: pluginInterface = {
                             { label: 'Room UUID', value: room.id },
                             { label: 'Name', value: room.name },
                             { label: 'Type', value: room.type },
+                            { label: 'Owner', value: room.owner ?? '(public)' },
+                            {
+                                label: 'Members',
+                                value: room.members ? room.members.join(', ') : '(all)',
+                            },
                             { label: 'Menu Context', value: ctx },
                             {
                                 label: 'Newest Segment',
@@ -173,18 +189,18 @@ export const examine_test_plugin: pluginInterface = {
                                 label: 'Last Message Idx',
                                 value: last_idx !== null ? String(last_idx) : 'N/A',
                             },
-
                         ]
                         : [{ label: 'Room UUID', value }];
 
                     server.presentCustomWindow(
                         ref,
                         build_examine_window(
-                            `Examine User: ${room ? room.name : value}`,
+                            `Examine Room: ${room ? room.name : value}`,
                             `Inspected via "${ctx}" context menu`,
                             fields,
                         ),
                     );
+
 
                 } else if (ctx === 'message') {
                     const sep = value.indexOf(':');
@@ -197,14 +213,41 @@ export const examine_test_plugin: pluginInterface = {
 
                     const fields = msg
                         ? [
-                            { label: 'Room UUID', value: msg.room_id },
-                            { label: 'Message Index', value: String(msg.idx ?? 'null') },
+                            { label: 'Room UUID', value: msg.ref.room_id },
+                            { label: 'Message Index', value: String(msg.ref.idx) },
                             { label: 'Author UUID', value: String(msg.user_id) },
                             { label: 'Author Name', value: msg.user_name || '(none)' },
                             { label: 'Type', value: msg.type ?? 'chat' },
                             { label: 'Text', value: msg.text },
-                            { label: 'Image', value: msg.img ?? '(none)' },
-                            { label: 'URL', value: msg.url ?? '(none)' },
+                            { label: 'Image', value: msg.img || '(none)' },
+                            {
+                                label: 'URLs',
+                                value:
+                                    msg.url.length > 0 ? msg.url.join(', ') : '(none)',
+                            },
+                            {
+                                label: 'Attachments',
+                                value:
+                                    msg.attachment.length > 0
+                                        ? msg.attachment.map((a) => `${a.type}:${a.url}`).join(', ')
+                                        : '(none)',
+                            },
+                            {
+                                label: 'Replies',
+                                value:
+                                    msg.reply.length > 0
+                                        ? msg.reply.map((r) => `${r.room_id}:${r.idx}`).join(', ')
+                                        : '(none)',
+                            },
+                            {
+                                label: 'Reacts',
+                                value:
+                                    Object.keys(msg.reacts).length > 0
+                                        ? JSON.stringify(msg.reacts)
+                                        : '(none)',
+                            },
+                            { label: 'Created At', value: String(msg.created_at) },
+                            { label: 'Edited At', value: String(msg.edited_at ?? 'null') },
                             {
                                 label: 'Tags',
                                 value:
@@ -216,7 +259,7 @@ export const examine_test_plugin: pluginInterface = {
                     server.presentCustomWindow(
                         ref,
                         build_examine_window(
-                            `Examine User: ${msg ? msg.idx : value}`,
+                            `Examine Message: ${msg ? msg.ref.idx : value}`,
                             `Inspected via "${ctx}" context menu`,
                             fields,
                         ),

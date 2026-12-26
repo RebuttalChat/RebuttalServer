@@ -279,7 +279,6 @@ function format_generic_or_chat_payload(
     return null;
 }
 
-
 async function post_webhook_message(
     server: rebuttal,
     room_id: string,
@@ -290,20 +289,31 @@ async function post_webhook_message(
         url?: string | null;
     },
 ): Promise<void> {
-    await server.storage.addNewMessage({
+    const full_message = {
+        ref: {
+            room_id,
+            idx: 0,
+        },
         type: 'webhook',
-        img: opts.img ?? null,
+        img: opts.img ?? '',
         user_name: opts.username,
         text: opts.text,
-        url: opts.url ?? null,
-        room_id: room_id,
-        idx: null,
-        height: null,
-        width: null,
+        url: opts.url ? [opts.url] : [],
+        attachment: [],
+        reply: [],
+        reacts: {},
         user_id: null,
         tags: [],
-    });
+        created_at: Date.now(),
+        edited_at: null,
+    };
+
+    await server.storage.addNewMessage(full_message);
     await server.sendUpdatesMessages(room_id);
+    await server.sendToRoomMembers(room_id, {
+        type: 'send_message',
+        message: full_message,
+    });
 }
 
 type WebhookPlugin = pluginInterface & {
@@ -323,6 +333,11 @@ export const webhookplugin: WebhookPlugin = {
                 permission_required: 'manageWebhooks',
                 option: 'managewebhooks',
             });
+            server.contextmenu.private_text_room.push({
+                label: 'Manage Webhooks',
+                permission_required: '',
+                option: 'managewebhooks',
+            });
         });
         /* Listen for users clicking a context menu item */
         event.listen('usercontextmenucallback', priority.NORMAL, (ev) => {
@@ -338,6 +353,13 @@ export const webhookplugin: WebhookPlugin = {
             void (async () => {
                 const room = await server.storage.getRoomByID(value);
                 if (!room || room.type !== 'text') {
+                    return;
+                }
+                const allowed =
+                    room.owner !== undefined
+                        ? (room.members ?? []).includes(userUuid)
+                        : await server.storage.getAccountPermission(userUuid, 'manageWebhooks');
+                if (!allowed) {
                     return;
                 }
                 const secret = await ensure_room_secret(server, room.id);
@@ -373,8 +395,16 @@ export const webhookplugin: WebhookPlugin = {
                 if (!room || room.type !== 'text') {
                     return;
                 }
+                const allowed =
+                    room.owner !== undefined
+                        ? (room.members ?? []).includes(userUuid)
+                        : await server.storage.getAccountPermission(userUuid, 'manageWebhooks');
+                if (!allowed) {
+                    return;
+                }
 
                 switch (action) {
+
                     case 'regenerate': {
                         const next_secret = generate_secret();
                         await server.storage.setPluginData(plugin_name, room.id, next_secret);

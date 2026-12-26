@@ -150,7 +150,7 @@ describe('protocol v1 sessions', () => {
             })
             .waitForJson(
                 (reply) =>
-                    reply.type === 'update_perms' && reply.perms.length === 2,
+                    reply.type === 'update_perms' && reply.perms.length === 3,
                 { timeout: 1000 },
             )
             .close()

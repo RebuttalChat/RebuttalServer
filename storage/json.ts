@@ -7,14 +7,23 @@ import {
     type PermissionsStorage,
     type pluginData,
     type DeviceTrustStorage,
+    type SeenMarkerStorage,
+    type StoredMessage,
 } from './types.ts';
-import { type v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
-import { type StorageInterface } from './interface.ts';
+import {
+    type v1_shared_message_reference,
+} from '../protocol/iface/v1/shared.iface.ts';
+import { type BackendStorageInterface } from './interface.ts';
+
+
+const current_schema_version = 1;
 
 interface internalStorage {
+    schema_version?: number;
     rooms: RoomStorage[];
     accounts: AccountStorage[];
     deviceTrust: DeviceTrustStorage[];
+    seenMarkers: SeenMarkerStorage[];
     signUp: signUps;
     messages: RoomMessages;
     permissions: PermissionsStorage;
@@ -22,8 +31,9 @@ interface internalStorage {
 }
 
 export interface RoomMessages {
-    [key: string]: v1_shared_message_real[];
+    [key: string]: StoredMessage[];
 }
+
 
 export interface signUps {
     [key: string]: string;
@@ -39,14 +49,17 @@ export interface plugins {
 
 export async function jsonstorage(file_name: string | null) {
     let storage = {
+        schema_version: current_schema_version,
         rooms: new Array<RoomStorage>(),
         accounts: new Array<AccountStorage>(),
         deviceTrust: new Array<DeviceTrustStorage>(),
+        seenMarkers: new Array<SeenMarkerStorage>(),
         signUp: {},
         messages: {} as RoomMessages,
         permissions: {},
         plugin: {},
     } as internalStorage
+
     if (file_name) {
         if (fs.existsSync(file_name)) {
             storage = JSON.parse(
@@ -64,8 +77,86 @@ export async function jsonstorage(file_name: string | null) {
             );
         }
     };
+    const current_version = storage.schema_version ?? 0;
 
-    const jsonstorage: StorageInterface = {
+    if (current_version < 1) {
+        if (!Array.isArray(storage.deviceTrust)) {
+            storage.deviceTrust = [];
+        }
+
+        if (!Array.isArray(storage.seenMarkers)) {
+            storage.seenMarkers = [];
+        }
+
+        if (storage.messages) {
+            for (const [room_id, msgs] of Object.entries(storage.messages)) {
+                if (!Array.isArray(msgs)) continue;
+                storage.messages[room_id] = msgs.map((raw_msg, array_idx) => {
+                    const legacy = raw_msg as unknown as Record<string, unknown>;
+                    if (legacy.ref && !('room_id' in legacy)) {
+                        return raw_msg;
+                    }
+
+                    const resolved_room_id =
+                        typeof legacy.room_id === 'string' ? legacy.room_id : room_id;
+                    const resolved_idx =
+                        typeof legacy.idx === 'number' ? legacy.idx : array_idx;
+
+                    const legacy_url =
+                        typeof legacy.url === 'string' && legacy.url.length > 0
+                            ? [legacy.url]
+                            : Array.isArray(legacy.url)
+                                ? (legacy.url as string[])
+                                : [];
+
+                    const has_user = legacy.user_id !== null && legacy.user_id !== undefined;
+                    const legacy_img = typeof legacy.img === 'string' ? legacy.img : '';
+                    const attachments: string[] = Array.isArray(legacy.attachment)
+                        ? (legacy.attachment as unknown[])
+                            .map((item) => {
+                                if (typeof item === 'string') return item;
+                                if (item && typeof item === 'object') {
+                                    const rec = item as Record<string, unknown>;
+                                    if (typeof rec.path === 'string') return rec.path;
+                                    if (typeof rec.url === 'string') return rec.url;
+                                }
+                                return '';
+                            })
+                            .filter((p) => p.length > 0)
+                        : has_user && legacy_img.length > 0
+                            ? [legacy_img]
+                            : [];
+
+                    return {
+                        ref: { room_id: resolved_room_id, idx: resolved_idx },
+                        text: typeof legacy.text === 'string' ? legacy.text : '',
+                        url: legacy_url,
+                        user_id: has_user ? (legacy.user_id as string) : null,
+                        tags: Array.isArray(legacy.tags) ? (legacy.tags as string[]) : [],
+                        attachment: attachments,
+                        reply: Array.isArray(legacy.reply)
+                            ? (legacy.reply as v1_shared_message_reference[])
+                            : [],
+                        reacts:
+                            legacy.reacts && typeof legacy.reacts === 'object'
+                                ? (legacy.reacts as Record<string, string>)
+                                : {},
+                        type: typeof legacy.type === 'string' ? legacy.type : null,
+                        user_name: typeof legacy.user_name === 'string' ? legacy.user_name : '',
+                        img: has_user ? '' : legacy_img,
+                        created_at: typeof legacy.created_at === 'number' ? legacy.created_at : 0,
+                        edited_at: typeof legacy.edited_at === 'number' ? legacy.edited_at : null,
+                    } as StoredMessage;
+
+                });
+            }
+        }
+
+        storage.schema_version = current_schema_version;
+        await save();
+    }
+
+    const jsonstorage: BackendStorageInterface = {
         getRoomByID: async function (roomid) {
             let retroom = null;
             for (const room of storage.rooms) {
@@ -166,6 +257,36 @@ export async function jsonstorage(file_name: string | null) {
             }
         },
 
+        getSeenMarkersForUser: async function (user_id) {
+            return storage.seenMarkers.filter((m) => m.user_id === user_id);
+        },
+
+        getAllSeenMarkers: async function () {
+            return storage.seenMarkers;
+        },
+
+        setSeenMarker: async function (user_id, room_id, idx) {
+            const existing = storage.seenMarkers.find(
+                (m) => m.user_id === user_id && m.room_id === room_id,
+            );
+            if (existing) {
+                existing.idx = idx;
+            } else {
+                storage.seenMarkers.push({ user_id, room_id, idx });
+            }
+            await save();
+        },
+
+        removeSeenMarkersForUser: async function (user_id) {
+            storage.seenMarkers = storage.seenMarkers.filter((m) => m.user_id !== user_id);
+            await save();
+        },
+
+        removeSeenMarkersForRoom: async function (room_id) {
+            storage.seenMarkers = storage.seenMarkers.filter((m) => m.room_id !== room_id);
+            await save();
+        },
+
         removeRoom: async function (roomid) {
             const room = await this.getRoomByID(roomid);
             if (room) {
@@ -189,10 +310,11 @@ export async function jsonstorage(file_name: string | null) {
         },
 
         addNewMessage: async function (message) {
-            if (!(message.room_id in storage.messages)) {
-                storage.messages[message.room_id] = [];
+            const room_id = message.ref.room_id;
+            if (!(room_id in storage.messages)) {
+                storage.messages[room_id] = [];
             }
-            storage.messages[message.room_id].push(message);
+            storage.messages[room_id].push(message);
             await save();
         },
 
@@ -204,10 +326,11 @@ export async function jsonstorage(file_name: string | null) {
         },
 
         updateMessage: async function (contents) {
-            if (contents.idx === null) {
-                throw new Error("Invalid idx in messageUpdate");
+            const { room_id, idx } = contents.ref;
+            if (!(room_id in storage.messages) || !(idx in storage.messages[room_id])) {
+                throw new Error(`Invalid message ref in updateMessage: ${room_id}:${idx}`);
             }
-            storage.messages[contents.room_id][contents.idx] = contents;
+            storage.messages[room_id][idx] = contents;
             await save();
         },
 

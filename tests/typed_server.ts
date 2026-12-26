@@ -3,7 +3,6 @@ import { v4 as uuidv4 } from 'uuid';
 import type { any_cts_packet, any_stc_packet } from '../protocol/iface/all.iface.ts';
 import type { v0_shared_device } from '../protocol/iface/v0/shared.iface.ts';
 import type { v1_stc_login } from '../protocol/iface/v1/server_to_client.iface.ts';
-import type { v1_shared_message_real } from '../protocol/iface/v1/shared.iface.ts';
 import { create_rebuttal } from '../server.ts';
 import type { rebuttal } from '../types.ts';
 
@@ -90,20 +89,17 @@ export async function create_test_fixture(opts?: {
 
     if (opts?.seed_messages) {
         for (let i = 0; i < 100; i++) {
-            const message: v1_shared_message_real = {
-                room_id: rooms.prefilled.id,
-                user_id: admin_user.id,
-                text: 'Message ' + i,
-                user_name: admin_user.name,
-                tags: [],
-                url: null,
-                type: null,
-                img: null,
-                idx: null,
-                width: null,
-                height: null,
-            };
-            await instance.storage.addNewMessage(message);
+            await instance.storage.addNewMessage(
+                rooms.prefilled.id,
+                admin_user.id,
+                {
+                    text: 'Message ' + i,
+                    tags: [],
+                    url: [],
+                    attachment: [],
+                    reply: [],
+                },
+            );
         }
     }
 

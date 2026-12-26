@@ -2,13 +2,16 @@ import { jsonstorage } from '../storage/json.ts';
 import { mysqlstorage } from '../storage/mysql.ts';
 import { sqlitestorage } from '../storage/sqlite.ts';
 import { create_storage_guard } from '../storage/guard.ts';
-
+import path from 'path';
+import os from 'os';
+import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
-import { StorageInterface } from '../storage/interface.ts';
+import { type BackendStorageInterface } from '../storage/interface.ts';
+import { upload_manager } from '../handler/v1/upload_manager.ts';
 
 let databasecouter = 0;
 
-const backends_to_test: [string, () => Promise<StorageInterface>][] = [
+const backends_to_test: [string, () => Promise<BackendStorageInterface>][] = [
     ['json', () => { return jsonstorage(null) }],
     ['sqlite', () => { return sqlitestorage("") }],
 ];
@@ -161,24 +164,24 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
             storage: 'json',
             plugins: []
         });
-        expect.assertions(36)
+        expect.assertions(36);
         const room_uuid = uuidv4();
         const user_uuid = uuidv4();
         for (let count = 0; count < 20; count++) {
-            await storage.addNewMessage({
-                room_id: room_uuid,
-                text: ' Message ' + count,
-                user_id: user_uuid,
-                user_name: 'userName',
-                tags: [],
-                url: null,
-                type: null,
-                img: null,
-                idx: null,
-                width: null,
-                height: null
-            });
+            await storage.addNewMessage(
+                room_uuid,
+                user_uuid,
+                {
+                    text: ' Message ' + count,
+                    tags: [],
+                    url: [],
+                    attachment: [],
+                    reply: [],
+                },
+            );
         }
+
+
 
         const segment = await storage.getTextRoomNewestSegment(room_uuid);
         expect(segment).toBe(3);
@@ -187,15 +190,15 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         for (const message of messages) {
             expect(message.user_id).toBe(user_uuid);
             expect(message.text).toContain(' Message ');
-            expect(message.url).toBeFalsy();
+            expect(message.url).toEqual([]);
             expect(message.type).toBeFalsy();
-            expect(message.img).toBeFalsy();
+            expect(message.img).toBe('');
         }
 
         const oldmessage = messages[1];
         oldmessage.text = 'A whole new meaning';
-        expect(oldmessage.idx).not.toBe(undefined);
-        expect(oldmessage.idx).not.toBeNull();
+        expect(oldmessage.ref.idx).not.toBe(undefined);
+        expect(oldmessage.ref.idx).not.toBeNull();
 
         await storage.updateMessage(
             oldmessage,
@@ -203,34 +206,43 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         messages = await storage.getTextForRoom(room_uuid, segment);
 
         expect(messages[1]).toMatchObject({
-            idx: 16,
-            room_id: room_uuid,
+            ref: {
+                idx: 16,
+                room_id: room_uuid,
+            },
             tags: [],
             text: 'A whole new meaning',
             user_id: user_uuid,
-            user_name: 'userName',
-            url: null,
-            img: null,
+            user_name: '',
+            url: [],
+            attachment: [],
+            reply: [],
+            reacts: {},
+            img: '',
             type: null,
         });
 
         // Delete message
-        expect(messages[0].idx).not.toBeNull();
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        await storage.removeMessage(room_uuid, messages[0].idx as number);
+        expect(messages[0].ref.idx).not.toBeNull();
+        await storage.removeMessage(room_uuid, messages[0].ref.idx);
 
         messages = await storage.getTextForRoom(room_uuid, segment);
 
         expect(messages[1]).toMatchObject({
-            idx: 16,
-            room_id: room_uuid,
+            ref: {
+                idx: 16,
+                room_id: room_uuid,
+            },
             tags: [],
             text: 'A whole new meaning',
             user_id: user_uuid,
-            user_name: 'userName',
+            user_name: '',
         });
         expect(messages[0]).toMatchObject({
-            idx: 15,
+            ref: {
+                idx: 15,
+                room_id: room_uuid,
+            },
             text: '*Message Removed*',
             user_id: user_uuid,
         });
@@ -243,6 +255,7 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         });
         await storage.exit();
     });
+
     it('Storage ' + sname + ' correctly handles invites', async () => {
         const storage = create_storage_guard(await storage_promise(), {
             storage: 'json',
@@ -621,6 +634,272 @@ describe.each(backends_to_test)('storage handles data', (sname, storage_promise)
         // Removing account cascades to remaining device trust records
         await storage.removeAccount(user_uuid);
         expect(await storage.getDevicesForUser(user_uuid)).toHaveLength(0);
+        await storage.exit();
+    });
+
+    it('Storage ' + sname + ' stores seen markers monotonically and retrieves per-user and global markers', async () => {
+        const storage = create_storage_guard(await storage_promise(), {
+            storage: 'json',
+            plugins: [],
+        });
+        expect.assertions(8);
+        const user1 = uuidv4();
+        const user2 = uuidv4();
+        const room1 = uuidv4();
+        const room2 = uuidv4();
+
+        expect(await storage.getSeenMarkersForUser(user1)).toEqual([]);
+        expect(await storage.getAllSeenMarkers()).toEqual([]);
+
+        await storage.setSeenMarker(user1, room1, 5);
+        await storage.setSeenMarker(user1, room2, 12);
+        await storage.setSeenMarker(user2, room1, 3);
+
+        // Regression attempt
+        await storage.setSeenMarker(user1, room1, 2);
+        expect(await storage.getSeenMarkersForUser(user1)).toEqual(
+            expect.arrayContaining([
+                { user_id: user1, room_id: room1, idx: 5 },
+                { user_id: user1, room_id: room2, idx: 12 },
+            ]),
+        );
+
+        // Forward attempt
+        await storage.setSeenMarker(user1, room1, 9);
+        const user1_markers = await storage.getSeenMarkersForUser(user1);
+        expect(user1_markers).toHaveLength(2);
+        expect(user1_markers).toEqual(
+            expect.arrayContaining([
+                { user_id: user1, room_id: room1, idx: 9 },
+                { user_id: user1, room_id: room2, idx: 12 },
+            ]),
+        );
+
+        const all_markers = await storage.getAllSeenMarkers();
+        expect(all_markers).toHaveLength(3);
+        expect(all_markers).toEqual(
+            expect.arrayContaining([
+                { user_id: user1, room_id: room1, idx: 9 },
+                { user_id: user1, room_id: room2, idx: 12 },
+                { user_id: user2, room_id: room1, idx: 3 },
+            ]),
+        );
+
+        // Deleting user1 removes their seen markers
+        await storage.removeAccount(user1);
+        expect(await storage.getSeenMarkersForUser(user1)).toEqual([]);
+        await storage.exit();
+    });
+
+    it('Storage ' + sname + ' stores private room owner and members', async () => {
+        const storage = create_storage_guard(await storage_promise(), {
+            storage: 'json',
+            plugins: [],
+        });
+        expect.assertions(5);
+        const owner_id = uuidv4();
+        const member_id = uuidv4();
+        const added_id = uuidv4();
+        const private_room_id = uuidv4();
+        const public_room_id = uuidv4();
+
+        await storage.createRoom({
+            id: private_room_id,
+            name: 'Private Room',
+            type: 'text',
+            position: 1,
+            owner: owner_id,
+            members: [owner_id, member_id],
+        });
+        await storage.createRoom({
+            id: public_room_id,
+            name: 'Public Room',
+            type: 'text',
+            position: 2,
+        });
+
+        const fetched_private = await storage.getRoomByID(private_room_id);
+        expect(fetched_private).toMatchObject({
+            id: private_room_id,
+            owner: owner_id,
+            members: [owner_id, member_id],
+        });
+
+        const fetched_public = await storage.getRoomByID(public_room_id);
+        expect(fetched_public?.owner).toBeUndefined();
+
+        // Update owner and members list
+        await storage.updateRoom({
+            id: private_room_id,
+            name: 'Private Room Renamed',
+            type: 'text',
+            position: 1,
+            owner: member_id,
+            members: [member_id, added_id],
+        });
+
+        const updated_private = await storage.getRoomByID(private_room_id);
+        expect(updated_private).toMatchObject({
+            id: private_room_id,
+            name: 'Private Room Renamed',
+            owner: member_id,
+            members: [member_id, added_id],
+        });
+
+        const all_rooms = await storage.getAllRooms();
+        expect(all_rooms).toHaveLength(2);
+        expect(all_rooms.find((r) => r.id === private_room_id)?.members).toEqual([
+            member_id,
+            added_id,
+        ]);
+        await storage.exit();
+    });
+
+    it('Storage ' + sname + ' persists attachments, replies, reacts, and timestamps on messages', async () => {
+        const storage = create_storage_guard(await storage_promise(), {
+            storage: 'json',
+            plugins: [],
+        });
+        expect.assertions(6);
+        const room_uuid = uuidv4();
+        const user1 = uuidv4();
+        const user2 = uuidv4();
+        const created_ts = 1000;
+        const edited_ts = 2000;
+
+        const tmp_src = path.join(os.tmpdir(), `rebuttal_test_${uuidv4()}.png`);
+        await fs.promises.copyFile(path.resolve('./tests/white.png'), tmp_src);
+        const uploaded = await upload_manager.commit_upload({
+            namespace: user1,
+            upload_uuid: uuidv4(),
+            original_file_name: 'test.png',
+            canonical_ext: 'png',
+            mime_type: 'image/png',
+            temp_path: tmp_src,
+            thumb_temp_path: `${tmp_src}.webp`,
+            has_thumbnail: false,
+        });
+
+        try {
+            const created = await storage.addNewMessage(
+                room_uuid,
+                user1,
+                {
+                    text: 'message with metadata',
+                    url: ['https://example.com'],
+                    tags: [user2],
+                    attachment: [uploaded.path],
+                    reply: [{ room_id: room_uuid, idx: 0 }],
+                },
+            );
+            await storage.updateMessage({
+                ...created,
+                reacts: { [user1]: '👍', [user2]: '🔥' },
+                created_at: created_ts,
+            });
+
+            const initial = await storage.getMessage(room_uuid, 0);
+            expect(initial).toEqual({
+                ref: { room_id: room_uuid, idx: 0 },
+                text: 'message with metadata',
+                url: ['https://example.com'],
+                user_id: user1,
+                tags: [user2],
+                attachment: [uploaded],
+                reply: [{ room_id: room_uuid, idx: 0 }],
+                reacts: { [user1]: '👍', [user2]: '🔥' },
+                type: null,
+                user_name: '',
+                img: '',
+                created_at: created_ts,
+                edited_at: null,
+            });
+
+            // Update message with edited_at and modified reacts
+            await storage.updateMessage({
+                ref: { room_id: room_uuid, idx: 0 },
+                text: 'edited message with metadata',
+                url: ['https://example.com'],
+                user_id: user1,
+                tags: [user2],
+                attachment: [uploaded],
+                reply: [{ room_id: room_uuid, idx: 0 }],
+                reacts: { [user2]: '🔥' },
+                type: null,
+                user_name: '',
+                img: '',
+                created_at: created_ts,
+                edited_at: edited_ts,
+            });
+
+            const updated = await storage.getMessage(room_uuid, 0);
+            expect(updated?.created_at).toBe(created_ts);
+            expect(updated?.edited_at).toBe(edited_ts);
+            expect(updated?.reacts).toEqual({ [user2]: '🔥' });
+
+            // Remove message preserves created_at, sets edited_at, and clears metadata
+            await storage.removeMessage(room_uuid, 0);
+            const removed = await storage.getMessage(room_uuid, 0);
+            expect(removed).toMatchObject({
+                text: '*Message Removed*',
+                url: [],
+                attachment: [],
+                reply: [],
+                reacts: {},
+                created_at: created_ts,
+            });
+            expect(removed?.edited_at).not.toBeNull();
+        } finally {
+            await upload_manager.delete_all_uploads(user1);
+        }
+        await storage.exit();
+    });
+
+    it('Storage ' + sname + ' persists public_seen flag on user accounts', async () => {
+        const storage = create_storage_guard(await storage_promise(), {
+            storage: 'json',
+            plugins: [],
+        });
+        expect.assertions(4);
+        const default_user = uuidv4();
+        const private_seen_user = uuidv4();
+
+        await storage.createAccount(
+            {
+                id: default_user,
+                name: 'defaultseen',
+                email: 'defaultseen@example.com',
+                password_hash: '',
+                group: 'user',
+            },
+            'password1234',
+        );
+        await storage.createAccount(
+            {
+                id: private_seen_user,
+                name: 'privateseen',
+                email: 'privateseen@example.com',
+                password_hash: '',
+                group: 'user',
+                public_seen: false,
+            },
+            'password1234',
+        );
+
+        const u_default = await storage.getAccountByID(default_user);
+        expect(u_default?.public_seen ?? true).toBe(true);
+
+        const u_private = await storage.getAccountByID(private_seen_user);
+        expect(u_private?.public_seen).toBe(false);
+
+        if (u_private) {
+            u_private.public_seen = true;
+            await storage.updateAccount(u_private);
+        }
+        expect((await storage.getAccountByID(private_seen_user))?.public_seen).toBe(true);
+
+        const all = await storage.getAllAccounts();
+        expect(all.find((u) => u.id === private_seen_user)?.public_seen).toBe(true);
         await storage.exit();
     });
 

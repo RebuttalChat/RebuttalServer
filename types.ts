@@ -44,9 +44,10 @@ export interface contextMenu {
 
 export interface contextMenus {
     user: contextMenu[];
-    room: contextMenu[];
     text_room: contextMenu[];
     voice_room: contextMenu[];
+    private_text_room: contextMenu[];
+    private_voice_room: contextMenu[];
     message: contextMenu[];
 }
 export interface pendingTwoFactorLogin {
@@ -77,6 +78,7 @@ export type rebuttalSocket = WebSocket & {
 
 export interface rebuttal {
     config: config;
+    verbose: boolean,
     config_path: string;
     pending_restart_config: {
         plugins: string[];
@@ -105,8 +107,10 @@ export interface rebuttal {
     getPeersInRoom(id: RoomUUID): PeerUUID[]
     getPeerSocket(peer_id: PeerUUID): rebuttalSocket | undefined;
     sendToPeer(peer_id: PeerUUID, msg: any_stc_packet): boolean;
+    sendToRoomMembers(id: RoomUUID, msg: any_stc_packet, me?: rebuttalSocket | null): Promise<void>;
     sendUpdateUsers(): Promise<void>;
-    sendUpdateRooms(): Promise<void>;
+    sendUpdateRooms(target?: rebuttalSocket): Promise<void>;
+    sendPrivateRoomOverview(target?: rebuttalSocket): Promise<void>;
     sendUpdateDevices(id: UserUUID): Promise<void>;
     sendUpdatesMessages(id: RoomUUID): Promise<void>;
     sendUpdateServer(): void;
@@ -131,7 +135,6 @@ export interface rebuttal {
 
 export type rebuttalInternal = rebuttal & {
     wss: WebSocketServer;
-    verbose: boolean,
     startConnection(ws: rebuttalSocket): void;
     populateNewConfig(): Promise<void>;
     init(): void;

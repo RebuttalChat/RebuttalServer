@@ -1,5 +1,10 @@
 import { type ConnUUID, type v0_shared_device } from "../protocol/iface/v0/shared.iface.ts";
-import { type UserUUID, type RoomUUID } from "../protocol/iface/v1/shared.iface.ts";
+import {
+    type UserUUID,
+    type RoomUUID,
+    type v1_shared_message_reference,
+    type v1_shared_reacts,
+} from "../protocol/iface/v1/shared.iface.ts";
 
 export interface AccountStorage {
     id: UserUUID;
@@ -11,6 +16,7 @@ export interface AccountStorage {
     hidden?: boolean;
     /* 2FA secret, undefined means not enabled yet */
     two_factor_secret?: string;
+    public_seen?: boolean;
 }
 
 export interface DeviceTrustStorage {
@@ -29,6 +35,10 @@ export interface RoomStorage {
     name: string;
     type: string;
     position: number;
+    /* Undefined means public room */
+    owner?: UserUUID;
+    /* Users allowed in this private room */
+    members?: UserUUID[];
 }
 
 export interface PermissionsStorage {
@@ -47,3 +57,25 @@ export type bool = boolean;
 export type idx = number;
 
 export type str = string;
+
+export interface SeenMarkerStorage {
+    user_id: UserUUID;
+    room_id: RoomUUID;
+    idx: number;
+}
+
+export interface StoredMessage {
+    ref: v1_shared_message_reference;
+    text: string;
+    url: string[];
+    user_id: UserUUID | null;
+    tags: UserUUID[];
+    attachment: string[];
+    reply: v1_shared_message_reference[];
+    reacts: v1_shared_reacts;
+    type: string | null;
+    user_name: string;
+    img: string;
+    created_at: number;
+    edited_at: number | null;
+}
